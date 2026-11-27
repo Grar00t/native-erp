@@ -223,6 +223,7 @@ try{
     Cmd $panel 206
     $result=AwaitResult $panel 'Restored.'
     Check ([ErpUi]::IsWindowEnabled((Item $panel 207)) -and $result.Contains('Receipts 1')) 'restore to new workspace'
+    Check ((ControlText $panel 209).EndsWith([IO.Path]::GetFileName($restored))) 'verified destination path displayed'
     Capture $panel 'recovery-en.png'
     Cmd $panel 207
     Check ($proc.WaitForExit(7000)) 'open restored workspace from the recovery window'
@@ -241,7 +242,9 @@ try{
     $null=[ErpUi]::Post($h,273,[IntPtr]20,[IntPtr]::Zero)
     $denied=AppWindow '#32770'
     Check ([ErpUi]::DialogText($denied).Contains('unbilled')) 'over-invoicing blocked on restored order'
-    $null=Msg (Item $denied 1) 245 0 0
+    $null=Msg $denied 16 0 0
+    for($i=0;$i -lt 50 -and ![ErpUi]::IsWindowEnabled($h);$i++){Start-Sleep -Milliseconds 100}
+    if(![ErpUi]::IsWindowEnabled($h)){throw 'The invoice dialog did not dismiss'}
     Check ((State $h) -eq 4) 'rejected invoice leaves register unchanged'
     Transaction $h 6 'INV-LAST' 'PO-4' '1' '125'
     Cmd $h 20

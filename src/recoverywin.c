@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <wchar.h>
 
-enum { SOURCE = 201, DEST, BROWSE_SOURCE, BROWSE_DEST, VERIFY, COPY, OPEN_COPY, RESULT };
+enum { SOURCE = 201, DEST, BROWSE_SOURCE, BROWSE_DEST, VERIFY, COPY, OPEN_COPY, RESULT, RESULT_PATH };
 enum { FINISHED = WM_APP + 8 };
 typedef struct {
     HWND panel;
@@ -98,6 +98,7 @@ static void start(RecoveryPanel *p, int copying) {
     HWND h = p->panel;
     p->ready[0] = 0;
     EnableWindow(GetDlgItem(h, OPEN_COPY), FALSE);
+    SetDlgItemTextW(h, RESULT_PATH, L"");
     p->source = field(GetDlgItem(h, SOURCE));
     p->destination = field(GetDlgItem(h, DEST));
     if (!p->source || !*p->source || (copying && (!p->destination || !*p->destination))) {
@@ -139,6 +140,9 @@ static void finish(RecoveryPanel *p) {
                    L"الاستلام %lld · الفواتير %lld · قيود اليومية %lld · الحركات %lld"),
                  action, n->companies, n->contracts, n->orders, n->receipts, n->invoices,
                  n->entries, n->events);
+        wchar_t completed_path[MAX_PATH];
+        GetDlgItemTextW(h, p->copying ? DEST : SOURCE, completed_path, MAX_PATH);
+        SetDlgItemTextW(h, RESULT_PATH, completed_path);
         SetDlgItemTextW(h, RESULT, message);
         if (p->copying && p->restore)
             GetDlgItemTextW(h, DEST, p->ready, MAX_PATH);
@@ -180,10 +184,11 @@ static LRESULT CALLBACK panel_proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
                          : T(L"Save backup", L"حفظ نسخة احتياطية"),
               WS_TABSTOP, COPY, 179, 168, 184, 34);
         if (p->restore)
-            place(h, L"BUTTON", T(L"Open restored workspace", L"فتح المساحة المستعادة"), WS_TABSTOP,
+            place(h, L"BUTTON", T(L"Open restored file", L"فتح الملف المستعاد"), WS_TABSTOP,
                   OPEN_COPY, 371, 168, 195, 34);
         EnableWindow(GetDlgItem(h, OPEN_COPY), FALSE);
-        place(h, L"STATIC", L"", 0, RESULT, 18, 222, 548, 64);
+        place(h, L"STATIC", L"", 0, RESULT, 18, 222, 548, 51);
+        place(h, L"STATIC", L"", SS_PATHELLIPSIS | SS_NOPREFIX, RESULT_PATH, 18, 280, 548, 26);
         return 0;
     }
     if (!p)
@@ -207,6 +212,7 @@ static LRESULT CALLBACK panel_proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             p->ready[0] = 0;
             EnableWindow(GetDlgItem(h, OPEN_COPY), FALSE);
             SetDlgItemTextW(h, RESULT, L"");
+            SetDlgItemTextW(h, RESULT_PATH, L"");
         } else if (id == IDCANCEL)
             SendMessageW(h, WM_CLOSE, 0, 0);
         return 0;
@@ -247,7 +253,7 @@ int recovery_window(HWND owner, const wchar_t *current, const wchar_t *initial_m
     p->restore = !current;
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
     DWORD ex = ar ? WS_EX_LAYOUTRTL : 0;
-    RECT area = {0, 0, 584, 294};
+    RECT area = {0, 0, 584, 322};
     AdjustWindowRectEx(&area, style, FALSE, ex);
     HWND h = CreateWindowExW(ex, wc.lpszClassName,
                              current ? T(L"Back up workspace", L"نسخ مساحة العمل احتياطيًا")

@@ -22,7 +22,7 @@ The default database lives in `%LOCALAPPDATA%\NativeERP\records.sqlite3`. Set `N
 
 1. In **Workspace → Back up workspace**, choose a new local filename and select **Save backup**. The app takes a snapshot of committed transactions while the workspace is open. It verifies the copy before the destination appears.
 2. In **Workspace → Restore workspace**, select the backup. **Verify source** displays counts for companies, contracts, orders, receipts, invoices, journal entries and events. Choose a fresh destination and select **Restore to new file**. Existing files and names with SQLite journal sidecars are refused.
-3. Select **Open restored workspace** and continue work in that window. Subsequent launches can select the file from **Open existing workspace** or specify it explicitly:
+3. Select **Open restored file** and continue work in that window. Subsequent launches can select the file from **Open existing workspace** or specify it explicitly:
 
 ```powershell
 .\NativeERP.exe --workspace-file "D:\ERP\Recovered records.sqlite3"
