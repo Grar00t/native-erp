@@ -15,6 +15,8 @@ public static class ErpUi {
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h,uint msg,IntPtr w,IntPtr l);
  [DllImport("user32.dll",EntryPoint="SendMessageW",CharSet=CharSet.Unicode)] public static extern IntPtr SetText(IntPtr h,uint msg,IntPtr w,string text);
  [DllImport("user32.dll",EntryPoint="GetWindowLongW")] public static extern int GetWindowLong(IntPtr h,int index);
+ [DllImport("user32.dll")] public static extern bool RedrawWindow(IntPtr h,IntPtr rect,IntPtr region,uint flags);
+ [DllImport("dwmapi.dll")] public static extern int DwmFlush();
  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h,IntPtr dc,uint flags);
  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h,out Rect rect);
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h,StringBuilder b,int cap);
@@ -94,8 +96,26 @@ function Capture($h,$name){
     $bitmap=New-Object Drawing.Bitmap ($rect.Right-$rect.Left),($rect.Bottom-$rect.Top)
     $graphics=[Drawing.Graphics]::FromImage($bitmap)
     try{
-        $dc=$graphics.GetHdc()
-        try{if(![ErpUi]::PrintWindow($h,$dc,2)){throw 'Window capture failed'}}finally{$graphics.ReleaseHdc($dc)}
+        $painted=$false
+        for($attempt=0;$attempt -lt 10 -and !$painted;$attempt++){
+            $null=[ErpUi]::RedrawWindow($h,[IntPtr]::Zero,[IntPtr]::Zero,389)
+            $null=[ErpUi]::DwmFlush()
+            $flags=if($attempt -lt 3){2}else{0}
+            $dc=$graphics.GetHdc()
+            try{$drawn=[ErpUi]::PrintWindow($h,$dc,$flags)}finally{$graphics.ReleaseHdc($dc)}
+            if($drawn){
+                $samples=0
+                for($y=54;$y -lt $bitmap.Height-12;$y+=39){
+                    for($x=20;$x -lt $bitmap.Width-12;$x+=59){
+                        $color=$bitmap.GetPixel($x,$y)
+                        if($color.R -gt 32 -or $color.G -gt 32 -or $color.B -gt 32){$samples++}
+                    }
+                }
+                $painted=$samples -ge 6
+            }
+            if(!$painted){Start-Sleep -Milliseconds 120}
+        }
+        if(!$painted){throw "Window client area did not render for $name"}
         # PrintWindow returns a mirrored bitmap for a WS_EX_LAYOUTRTL window.
         if (([ErpUi]::GetWindowLong($h,-20) -band 0x400000) -ne 0) { $bitmap.RotateFlip([Drawing.RotateFlipType]::RotateNoneFlipX) }
         $bitmap.Save((Join-Path $Evidence $name),[Drawing.Imaging.ImageFormat]::Png)
