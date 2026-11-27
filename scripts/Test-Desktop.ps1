@@ -23,6 +23,8 @@ public static class ErpUi {
  [DllImport("user32.dll")] public static extern bool EnumWindows(Callback f,IntPtr data);
  [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr h,Callback f,IntPtr data);
  public delegate bool Callback(IntPtr h,IntPtr data);
+ [DllImport("kernel32.dll",SetLastError=true)] public static extern uint WaitForSingleObject(IntPtr handle,uint timeout);
+ [DllImport("kernel32.dll",SetLastError=true)] public static extern bool GetExitCodeProcess(IntPtr handle,out uint code);
  public static string DialogText(IntPtr window){
   var texts=new StringBuilder();
   EnumChildWindows(window,delegate(IntPtr child,IntPtr unused){
@@ -111,6 +113,7 @@ try{
     Capture $h 'desktop-ar.png'
     Cmd $h 61
     $panel=AppWindow 'NativeERP.Recovery'
+    Capture $panel 'recovery-ar.png'
     Check ((([ErpUi]::GetWindowLong($panel,-20) -band 0x400000) -ne 0) -and (ControlText $panel 206) -eq 'استعادة إلى ملف جديد') 'Arabic recovery window and action'
     $null=Msg $panel 16 0 0
     Cmd $h 32
@@ -236,6 +239,7 @@ try{
     }
     if(!$child){throw 'Restored workspace window did not open'}
     $proc=$child
+    $processHandle=$proc.Handle
     $h=AppWindow 'NativeERP.Main'
     Check ((State $h) -eq 4) 'reopened restored register'
     Transaction $h 6 'INV-OVER' 'PO-4' '2' '125'
@@ -250,7 +254,13 @@ try{
     Cmd $h 20
     Check ((State $h) -eq 5) 'remaining unit posted on restored order'
     $null=Msg $h 16 0 0
-    Check ($proc.WaitForExit(5000) -and $proc.ExitCode -eq 0) 'restored workspace closed'
+    $wait=[ErpUi]::WaitForSingleObject($processHandle,15000)
+    [uint32]$exitCode=259
+    $readCode=[ErpUi]::GetExitCodeProcess($processHandle,[ref]$exitCode)
+    if($wait -ne 0 -or !$readCode -or $exitCode -ne 0){
+        throw "Restored process $($proc.Id) wait=$wait readExit=$readCode exit=$exitCode"
+    }
+    Check ($exitCode -eq 0) 'restored workspace closed'
     Check (((Get-Sha256 $original) -eq $before) -and ((Get-Sha256 $backup) -eq $backupBefore) -and [IO.File]::ReadAllText($badFile) -eq 'damaged workspace') 'original, backup and damaged file preserved'
 } finally {
     if($proc -and !$proc.HasExited){$proc.Kill();$proc.WaitForExit()}
