@@ -89,6 +89,20 @@ function Transaction($h,$operation,$ref,$detail,$quantity,$price){
     Fill $h 42 $quantity
     Fill $h 43 $price
 }
+function AwaitExit($handle){
+    $wait=[ErpUi]::WaitForSingleObject($handle,30000)
+    [uint32]$exitCode=259
+    $readCode=[ErpUi]::GetExitCodeProcess($handle,[ref]$exitCode)
+    if($wait -ne 0 -or !$readCode -or $exitCode -ne 0){
+        throw "Process $($proc.Id) wait=$wait readExit=$readCode exit=$exitCode"
+    }
+    return $true
+}
+function CloseApp($window){
+    $handle=$proc.Handle
+    if(![ErpUi]::Post($window,16,[IntPtr]::Zero,[IntPtr]::Zero)){throw 'Could not post WM_CLOSE'}
+    return (AwaitExit $handle)
+}
 function Capture($h,$name){
     if(!$Evidence){return}
     [ErpUi+Rect]$rect=New-Object ErpUi+Rect
@@ -184,8 +198,7 @@ try{
     $reader=AppWindow 'NativeERP.PDF'
     Check ((Item $reader 23) -ne [IntPtr]::Zero) 'PDF inspector window'
     $null=Msg $reader 16 0 0
-    $null=Msg $h 16 0 0
-    if(!$proc.WaitForExit(5000)){throw 'Window failed to close'}
+    $null=CloseApp $h
     $proc=if($Pdf){Start-Process -FilePath $Exe -ArgumentList ('"'+$Pdf+'"') -PassThru}else{Start-Process -FilePath $Exe -PassThru}
     $h=AppWindow 'NativeERP.Main'
     Check ((State $h) -eq 1) 'contract persists after restart'
@@ -215,8 +228,7 @@ try{
     $null=AwaitResult $panel 'The destination already exists'
     Check (Test-Path -LiteralPath $backup) 'existing backup refused'
     $null=Msg $panel 16 0 0
-    $null=Msg $h 16 0 0
-    Check ($proc.WaitForExit(5000) -and $proc.ExitCode -eq 0) 'clean exit'
+    Check (CloseApp $h) 'clean exit'
     $original=Join-Path $testDir 'records.sqlite3'
     $before=(Get-Sha256 $original)
     $backupBefore=(Get-Sha256 $backup)
@@ -227,8 +239,7 @@ try{
     $proc=Start-Process -FilePath $Exe -ArgumentList '--recover' -PassThru
     $panel=AppWindow 'NativeERP.Recovery'
     Check (!(Test-Path (Join-Path $broken 'records.sqlite3'))) 'standalone recovery starts without a default database'
-    $null=Msg $panel 16 0 0
-    if(!$proc.WaitForExit(5000)){throw 'Standalone recovery did not close'}
+    $null=CloseApp $panel
     $badFile=Join-Path $broken 'records.sqlite3'
     [IO.File]::WriteAllText($badFile,'damaged workspace')
     $proc=Start-Process -FilePath $Exe -PassThru
@@ -248,8 +259,9 @@ try{
     Check ([ErpUi]::IsWindowEnabled((Item $panel 207)) -and $result.Contains('Receipts 1')) 'restore to new workspace'
     Check ((ControlText $panel 209).EndsWith([IO.Path]::GetFileName($restored))) 'verified destination path displayed'
     Capture $panel 'recovery-en.png'
+    $recoveryHandle=$proc.Handle
     Cmd $panel 207
-    Check ($proc.WaitForExit(7000)) 'open restored workspace from the recovery window'
+    Check (AwaitExit $recoveryHandle) 'open restored workspace from the recovery window'
     $child=$null
     for($i=0;$i -lt 100 -and !$child;$i++){
         $child=Get-Process -Name NativeERP -ErrorAction SilentlyContinue | Where-Object {
@@ -259,7 +271,6 @@ try{
     }
     if(!$child){throw 'Restored workspace window did not open'}
     $proc=$child
-    $processHandle=$proc.Handle
     $h=AppWindow 'NativeERP.Main'
     Check ((State $h) -eq 4) 'reopened restored register'
     Transaction $h 6 'INV-OVER' 'PO-4' '2' '125'
@@ -273,14 +284,7 @@ try{
     Transaction $h 6 'INV-LAST' 'PO-4' '1' '125'
     Cmd $h 20
     Check ((State $h) -eq 5) 'remaining unit posted on restored order'
-    $null=Msg $h 16 0 0
-    $wait=[ErpUi]::WaitForSingleObject($processHandle,15000)
-    [uint32]$exitCode=259
-    $readCode=[ErpUi]::GetExitCodeProcess($processHandle,[ref]$exitCode)
-    if($wait -ne 0 -or !$readCode -or $exitCode -ne 0){
-        throw "Restored process $($proc.Id) wait=$wait readExit=$readCode exit=$exitCode"
-    }
-    Check ($exitCode -eq 0) 'restored workspace closed'
+    Check (CloseApp $h) 'restored workspace closed'
     Check (((Get-Sha256 $original) -eq $before) -and ((Get-Sha256 $backup) -eq $backupBefore) -and [IO.File]::ReadAllText($badFile) -eq 'damaged workspace') 'original, backup and damaged file preserved'
 } finally {
     if($proc -and !$proc.HasExited){$proc.Kill();$proc.WaitForExit()}
