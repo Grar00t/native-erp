@@ -60,9 +60,9 @@ static int number(Store *s, const char *q, int *v) {
     sqlite3_finalize(p);
     return ok;
 }
-int store_open(Store *s, const char *path) {
+static int open_store(Store *s, const char *path, int create) {
     memset(s, 0, sizeof *s);
-    if (sqlite3_open_v2(path, &s->db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, NULL) !=
+    if (sqlite3_open_v2(path, &s->db, SQLITE_OPEN_READWRITE | (create ? SQLITE_OPEN_CREATE : 0), NULL) !=
         SQLITE_OK) {
         fail(s, s->db ? sqlite3_errmsg(s->db) : "OPEN_FAILED");
         store_close(s);
@@ -72,7 +72,7 @@ int store_open(Store *s, const char *path) {
     int version = 0, app = 0, objects = 0;
     int ok = sql(s, "PRAGMA foreign_keys=ON;BEGIN IMMEDIATE") &&
              number(s, "PRAGMA user_version", &version) && number(s, "PRAGMA application_id", &app);
-    if (ok && app == 0 && version == 0) {
+    if (ok && create && app == 0 && version == 0) {
         ok = number(s, "SELECT count(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'",
                     &objects);
         if (ok)
@@ -86,6 +86,12 @@ int store_open(Store *s, const char *path) {
         store_close(s);
     }
     return ok;
+}
+int store_open(Store *s, const char *path) {
+    return open_store(s, path, 1);
+}
+int store_open_existing(Store *s, const char *path) {
+    return open_store(s, path, 0);
 }
 void store_close(Store *s) {
     if (s->db)

@@ -16,7 +16,21 @@ Extract the entire release archive and run `NativeERP.exe`. Keep `pdfium.dll` al
 
 ## Storage and scope
 
-The database lives in `%LOCALAPPDATA%\NativeERP\records.sqlite3`. To select another local directory, set `NATIVE_ERP_WORKSPACE` before launching. Close all processes using a workspace before taking a file copy for backup. A restored copy can be opened by setting the same environment variable to its directory.
+The default database lives in `%LOCALAPPDATA%\NativeERP\records.sqlite3`. Set `NATIVE_ERP_WORKSPACE` to select a different default directory. **Workspace → Open existing workspace** opens a selected database in a separate window with its path in the title.
+
+### Back up and recover company records
+
+1. In **Workspace → Back up workspace**, choose a new local filename and select **Save backup**. The app takes a snapshot of committed transactions while the workspace is open. It verifies the copy before the destination appears.
+2. In **Workspace → Restore workspace**, select the backup. **Verify source** displays counts for companies, contracts, orders, receipts, invoices, journal entries and events. Choose a fresh destination and select **Restore to new file**. Existing files and names with SQLite journal sidecars are refused.
+3. Select **Open restored workspace** and continue work in that window. Subsequent launches can select the file from **Open existing workspace** or specify it explicitly:
+
+```powershell
+.\NativeERP.exe --workspace-file "D:\ERP\Recovered records.sqlite3"
+```
+
+If the default workspace cannot open, recovery opens automatically. To start recovery directly, run `NativeERP.exe --recover`. The source and destination must be files on a local filesystem. Recovery uses the current v1 schema, including its original tables, indexes and triggers, checks SQLite integrity and foreign keys, then checks ordered, received and invoiced quantities and invoice unit prices. It accepts databases created by the 0.1.0 release. Use a unique backup filename for each snapshot.
+
+The backup contains the seven database registers. PDFs and images opened from disk, language preferences and external files require separate copies. The SQLite file is unencrypted. Any account with read access to the backup can read its records.
 
 This is a single-Windows-user workspace with multiple companies. Company filtering is a data-model boundary. Whoever can write the database file controls its contents. Enterprise login, RBAC, server-enforced isolation, branch permissions and a PostgreSQL service are outstanding. The financial register currently uses SAR with two decimal places. The app stores fixed-point amounts as signed 64-bit integers.
 

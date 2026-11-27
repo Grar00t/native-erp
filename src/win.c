@@ -1,6 +1,6 @@
 #define COBJMACROS
 #include "win.h"
-#include "store.h"
+#include "recovery.h"
 #include <shlobj.h>
 #include <shellapi.h>
 #include <stdio.h>
@@ -18,6 +18,8 @@ int ar = 1;
 HINSTANCE instance;
 HFONT ui_font;
 static Store db;
+static wchar_t database[MAX_PATH];
+static int selected_file;
 static HWND root, company, search, scope, table, action, labels[5], inputs[4], submit, status, head,
     tools[3];
 static char *current;
@@ -367,6 +369,11 @@ static void create_controls(HWND h) {
 }
 static HMENU menu_bar(void) {
     HMENU bar = CreateMenu(), files = CreatePopupMenu(), help = CreatePopupMenu();
+    HMENU workspace = CreatePopupMenu();
+    AppendMenuW(workspace, MF_STRING, 60, T(L"Back up workspace…", L"نسخ مساحة العمل احتياطيًا…"));
+    AppendMenuW(workspace, MF_STRING, 61, T(L"Restore workspace…", L"استعادة مساحة العمل…"));
+    AppendMenuW(workspace, MF_STRING, 62, T(L"Open existing workspace…", L"فتح مساحة عمل موجودة…"));
+    AppendMenuW(bar, MF_POPUP, (UINT_PTR)workspace, T(L"Workspace", L"مساحة العمل"));
     AppendMenuW(files, MF_STRING, 30, T(L"PDF workspace…", L"مساحة عمل PDF…"));
     AppendMenuW(files, MF_STRING, 33, T(L"Process image…", L"معالجة صورة…"));
     AppendMenuW(help, MF_STRING, 31, T(L"Quick Assist (internet)", L"المساعدة السريعة (إنترنت)"));
@@ -440,6 +447,10 @@ static LRESULT CALLBACK window_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             form_update();
         if (id == 20)
             save();
+        if (id == 60 || id == 61)
+            recovery_window(h, id == 60 ? database : NULL, NULL);
+        if (id == 62)
+            choose_workspace(h);
         if (id == 30)
             pdf_window(h);
         if (id == 31)
@@ -493,6 +504,12 @@ static HWND new_root(int show) {
                              WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT,
                              1180, 710, NULL, menu_bar(), instance, NULL);
     if (h) {
+        if (selected_file) {
+            wchar_t title[MAX_PATH + 48];
+            swprintf(title, MAX_PATH + 48, T(L"Native ERP · Company records · %ls",
+                                              L"Native ERP · سجلات الشركات · %ls"), database);
+            SetWindowTextW(h, title);
+        }
         ShowWindow(h, show);
         UpdateWindow(h);
     }
@@ -507,29 +524,48 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE old, PWSTR command, int show) {
         return 1;
     INITCOMMONCONTROLSEX cc = {sizeof cc, ICC_LISTVIEW_CLASSES | ICC_STANDARD_CLASSES};
     InitCommonControlsEx(&cc);
-    wchar_t dir[MAX_PATH], database[MAX_PATH];
+    int argc = 0;
+    wchar_t **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    int recover = argv && argc == 2 && !wcscmp(argv[1], L"--recover");
+    selected_file = argv && argc >= 2 && !wcscmp(argv[1], L"--workspace-file");
+    wchar_t dir[MAX_PATH] = L"";
     DWORD alt = GetEnvironmentVariableW(L"NATIVE_ERP_WORKSPACE", dir, MAX_PATH);
-    if (alt >= MAX_PATH - 40)
-        return 1;
-    if (!alt) {
-        if (FAILED(SHGetFolderPathW(NULL, CSIDL_LOCAL_APPDATA | CSIDL_FLAG_CREATE, NULL, 0, dir)) ||
-            wcslen(dir) > MAX_PATH - 40)
-            return 1;
+    int has_dir = alt > 0 && alt < MAX_PATH - 40;
+    if (!alt && SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_LOCAL_APPDATA, NULL, 0, dir)) &&
+        wcslen(dir) < MAX_PATH - 40) {
         wcscat_s(dir, MAX_PATH, L"\\NativeERP");
+        has_dir = 1;
     }
-    CreateDirectoryW(dir, NULL);
-    swprintf(database, MAX_PATH, L"%ls\\records.sqlite3", dir);
-    swprintf(ini_path, MAX_PATH, L"%ls\\preferences.ini", dir);
-    wchar_t lang[10];
-    GetPrivateProfileStringW(L"UI", L"language", L"ar", lang, 10, ini_path);
-    ar = wcscmp(lang, L"en") != 0;
-    char *path = utf8(database);
-    if (!path || !store_open(&db, path)) {
-        notice(NULL, T(L"Cannot open company database.", L"تعذر فتح قاعدة بيانات الشركات."));
+    if (has_dir) {
+        swprintf(ini_path, MAX_PATH, L"%ls\\preferences.ini", dir);
+        wchar_t lang[10];
+        GetPrivateProfileStringW(L"UI", L"language", L"ar", lang, 10, ini_path);
+        ar = wcscmp(lang, L"en") != 0;
+        if (!recover && !selected_file) {
+            CreateDirectoryW(dir, NULL);
+            swprintf(database, MAX_PATH, L"%ls\\records.sqlite3", dir);
+        }
+    }
+    int valid_path = has_dir;
+    if (selected_file) {
+        DWORD n = argc == 3 && *argv[2] ? GetFullPathNameW(argv[2], MAX_PATH, database, NULL) : 0;
+        valid_path = n > 0 && n < MAX_PATH;
+    }
+    const wchar_t *startup_error = NULL;
+    if (!recover) {
+        char *path = valid_path ? utf8(database) : NULL;
+        int opened = path && (selected_file ? store_open_existing(&db, path) : store_open(&db, path));
+        if (opened && selected_file && recovery_validate_open(db.db, NULL) != REC_OK) {
+            store_close(&db);
+            opened = 0;
+        }
         free(path);
-        return 1;
+        if (!opened) {
+            recover = 1;
+            startup_error = T(L"Could not open the workspace. Select a backup to recover into a new file.",
+                              L"تعذر فتح مساحة العمل. اختر نسخة احتياطية لاستعادتها إلى ملف جديد.");
+        }
     }
-    free(path);
     FPDF_InitLibrary();
     ui_font = CreateFontW(-17, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0,
                           CLEARTYPE_QUALITY, 0, L"Segoe UI");
@@ -546,12 +582,12 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE old, PWSTR command, int show) {
     wc.hIcon = LoadIcon(NULL, IDI_APPLICATION);
     wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
     RegisterClassW(&wc);
-    if (!new_root(show))
-        return 1;
-    int argc = 0;
-    wchar_t **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-    if (argv && argc == 2)
-        show_pdf_file(root, argv[1]);
+    if (recover) {
+        if (!recovery_window(NULL, NULL, startup_error)) return 1;
+    } else {
+        if (!new_root(show)) return 1;
+        if (argv && argc == 2 && !selected_file) show_pdf_file(root, argv[1]);
+    }
     if (argv)
         LocalFree(argv);
     MSG msg;
@@ -567,7 +603,8 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE old, PWSTR command, int show) {
             DispatchMessageW(&msg);
         }
     }
-    WritePrivateProfileStringW(L"UI", L"language", ar ? L"ar" : L"en", ini_path);
+    if (ini_path[0] && !recover)
+        WritePrivateProfileStringW(L"UI", L"language", ar ? L"ar" : L"en", ini_path);
     free(current);
     DeleteObject(ui_font);
     DeleteObject(title_font);

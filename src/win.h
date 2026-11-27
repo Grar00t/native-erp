@@ -18,5 +18,7 @@ void notice(HWND owner, const wchar_t *text);
 void show_pdf_file(HWND owner, const wchar_t *path);
 void pdf_window(HWND owner);
 void rdp_window(HWND owner);
+void choose_workspace(HWND owner);
+int recovery_window(HWND owner, const wchar_t *current, const wchar_t *initial_message);
 void image_window(HWND owner);
 #endif

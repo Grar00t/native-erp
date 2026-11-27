@@ -1,11 +1,15 @@
 param([Parameter(Mandatory)][string]$Exe,[string]$Evidence,[string]$Pdf,[switch]$CheckSupport)
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot\FileHash.ps1"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
 public static class ErpUi {
+ [DllImport("user32.dll",EntryPoint="SendMessageW",CharSet=CharSet.Unicode)] public static extern IntPtr ReadText(IntPtr h,uint msg,IntPtr capacity,StringBuilder text);
+ [DllImport("user32.dll",EntryPoint="PostMessageW")] public static extern bool Post(IntPtr h,uint msg,IntPtr w,IntPtr l);
+ [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
  [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h,int id);
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h,uint msg,IntPtr w,IntPtr l);
@@ -17,7 +21,20 @@ public static class ErpUi {
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h,StringBuilder b,int cap);
  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
  [DllImport("user32.dll")] public static extern bool EnumWindows(Callback f,IntPtr data);
+ [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr h,Callback f,IntPtr data);
  public delegate bool Callback(IntPtr h,IntPtr data);
+ public static string DialogText(IntPtr window){
+  var texts=new StringBuilder();
+  EnumChildWindows(window,delegate(IntPtr child,IntPtr unused){
+    var cls=new StringBuilder(60); GetClassName(child,cls,60);
+    if(cls.ToString()=="Static"){
+      var label=new StringBuilder(600); ReadText(child,13,(IntPtr)600,label);
+      texts.Append(label);
+    }
+    return true;
+  },IntPtr.Zero);
+  return texts.ToString();
+ }
  public static IntPtr Find(uint id,string cls){
   IntPtr found=IntPtr.Zero;
   EnumWindows(delegate(IntPtr h,IntPtr d){uint pid;GetWindowThreadProcessId(h,out pid);if(pid!=id)return true;
@@ -46,6 +63,28 @@ function Cmd($h,$id) { $null=Msg $h 273 $id 0 }
 function Fill($h,$id,[string]$v){$null=[ErpUi]::SetText((Item $h $id),12,[IntPtr]::Zero,$v)}
 function Check($ok,$name){if(!$ok){throw $name};Write-Output "PASS $name"}
 function State($h){(Msg (Item $h 14) 4100 0 0)}
+function ControlText($h,$id){
+    $buffer=New-Object Text.StringBuilder 1024
+    $null=[ErpUi]::ReadText((Item $h $id),13,[IntPtr]1024,$buffer)
+    $buffer.ToString()
+}
+function AwaitResult($panel,[string]$prefix){
+    for($i=0;$i -lt 140;$i++){
+        $value=ControlText $panel 208
+        if($value.StartsWith($prefix)){return $value}
+        if($value -and $value -ne 'Checking records…'){throw "Unexpected recovery result: $value"}
+        Start-Sleep -Milliseconds 100
+    }
+    throw "Missing recovery result: $prefix"
+}
+function Transaction($h,$operation,$ref,$detail,$quantity,$price){
+    $null=Msg (Item $h 15) 334 $operation 0
+    Cmd $h (65536+15)
+    Fill $h 40 $ref
+    Fill $h 41 $detail
+    Fill $h 42 $quantity
+    Fill $h 43 $price
+}
 function Capture($h,$name){
     if(!$Evidence){return}
     [ErpUi+Rect]$rect=New-Object ErpUi+Rect
@@ -70,6 +109,10 @@ try{
     $h=AppWindow 'NativeERP.Main'
     Check ((State $h) -eq 0) 'empty start'
     Capture $h 'desktop-ar.png'
+    Cmd $h 61
+    $panel=AppWindow 'NativeERP.Recovery'
+    Check ((([ErpUi]::GetWindowLong($panel,-20) -band 0x400000) -ne 0) -and (ControlText $panel 206) -eq 'استعادة إلى ملف جديد') 'Arabic recovery window and action'
+    $null=Msg $panel 16 0 0
     Cmd $h 32
     $h=AppWindow 'NativeERP.Main'
     $caption=New-Object Text.StringBuilder 130
@@ -129,8 +172,83 @@ try{
         Capture $reader 'pdf-inspector.png'
         $null=Msg $reader 16 0 0
     }
+    Transaction $h 4 'PO-4' 'Cables' '4' '125'
+    Cmd $h 20
+    Transaction $h 5 'GR-3' 'PO-4' '3' ''
+    Cmd $h 20
+    Transaction $h 6 'INV-2' 'PO-4' '2' '125'
+    Cmd $h 20
+    Check ((State $h) -eq 4) 'contract, order, receipt and invoice posted'
+    $backup=Join-Path $testDir 'نسخة السجلات.sqlite3'
+    $restored=Join-Path $testDir 'recovered workspace.sqlite3'
+    Cmd $h 60
+    $panel=AppWindow 'NativeERP.Recovery'
+    Fill $panel 202 $backup
+    Cmd $panel 206
+    $result=AwaitResult $panel 'Backup saved.'
+    Check ((Test-Path -LiteralPath $backup) -and $result.Contains('Orders 1') -and $result.Contains('Invoices 1')) 'live backup and verified counts'
+    Capture $panel 'backup-en.png'
+    Cmd $panel 206
+    $null=AwaitResult $panel 'The destination already exists'
+    Check (Test-Path -LiteralPath $backup) 'existing backup refused'
+    $null=Msg $panel 16 0 0
     $null=Msg $h 16 0 0
     Check ($proc.WaitForExit(5000) -and $proc.ExitCode -eq 0) 'clean exit'
+    $original=Join-Path $testDir 'records.sqlite3'
+    $before=(Get-Sha256 $original)
+    $backupBefore=(Get-Sha256 $backup)
+    $broken=Join-Path $testDir 'unreadable-workspace'
+    $null=New-Item -ItemType Directory -Path $broken
+    [IO.File]::WriteAllText((Join-Path $broken 'preferences.ini'),"[UI]`nlanguage=en`n")
+    $env:NATIVE_ERP_WORKSPACE=$broken
+    $proc=Start-Process -FilePath $Exe -ArgumentList '--recover' -PassThru
+    $panel=AppWindow 'NativeERP.Recovery'
+    Check (!(Test-Path (Join-Path $broken 'records.sqlite3'))) 'standalone recovery starts without a default database'
+    $null=Msg $panel 16 0 0
+    if(!$proc.WaitForExit(5000)){throw 'Standalone recovery did not close'}
+    $badFile=Join-Path $broken 'records.sqlite3'
+    [IO.File]::WriteAllText($badFile,'damaged workspace')
+    $proc=Start-Process -FilePath $Exe -PassThru
+    $panel=AppWindow 'NativeERP.Recovery'
+    Check ((ControlText $panel 208).StartsWith('Could not open the workspace')) 'damaged default opens recovery'
+    Fill $panel 201 $badFile
+    Fill $panel 202 $restored
+    Cmd $panel 206
+    $null=AwaitResult $panel 'Database integrity check failed'
+    Check (!(Test-Path -LiteralPath $restored)) 'bad backup creates no destination'
+    Fill $panel 201 $backup
+    Cmd $panel 205
+    $result=AwaitResult $panel 'Verified.'
+    Check ($result.Contains('Contracts 1') -and $result.Contains('Events 5')) 'verify backup before restore'
+    Cmd $panel 206
+    $result=AwaitResult $panel 'Restored.'
+    Check ([ErpUi]::IsWindowEnabled((Item $panel 207)) -and $result.Contains('Receipts 1')) 'restore to new workspace'
+    Capture $panel 'recovery-en.png'
+    Cmd $panel 207
+    Check ($proc.WaitForExit(7000)) 'open restored workspace from the recovery window'
+    $child=$null
+    for($i=0;$i -lt 100 -and !$child;$i++){
+        $child=Get-Process -Name NativeERP -ErrorAction SilentlyContinue | Where-Object {
+            $_.MainWindowTitle.Contains($restored)
+        } | Select-Object -First 1
+        if(!$child){Start-Sleep -Milliseconds 100}
+    }
+    if(!$child){throw 'Restored workspace window did not open'}
+    $proc=$child
+    $h=AppWindow 'NativeERP.Main'
+    Check ((State $h) -eq 4) 'reopened restored register'
+    Transaction $h 6 'INV-OVER' 'PO-4' '2' '125'
+    $null=[ErpUi]::Post($h,273,[IntPtr]20,[IntPtr]::Zero)
+    $denied=AppWindow '#32770'
+    Check ([ErpUi]::DialogText($denied).Contains('unbilled')) 'over-invoicing blocked on restored order'
+    $null=Msg (Item $denied 1) 245 0 0
+    Check ((State $h) -eq 4) 'rejected invoice leaves register unchanged'
+    Transaction $h 6 'INV-LAST' 'PO-4' '1' '125'
+    Cmd $h 20
+    Check ((State $h) -eq 5) 'remaining unit posted on restored order'
+    $null=Msg $h 16 0 0
+    Check ($proc.WaitForExit(5000) -and $proc.ExitCode -eq 0) 'restored workspace closed'
+    Check (((Get-Sha256 $original) -eq $before) -and ((Get-Sha256 $backup) -eq $backupBefore) -and [IO.File]::ReadAllText($badFile) -eq 'damaged workspace') 'original, backup and damaged file preserved'
 } finally {
     if($proc -and !$proc.HasExited){$proc.Kill();$proc.WaitForExit()}
     $env:NATIVE_ERP_WORKSPACE=$oldWorkspace

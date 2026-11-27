@@ -14,6 +14,7 @@ enum Operation { COMPANY, CONTRACT, ACTIVATE, CLOSE_CONTRACT, PURCHASE, RECEIVE,
 enum Scope { ALL, CONTRACTS, ORDERS, RECEIPTS, INVOICES, LEDGER, HISTORY };
 typedef int (*RowVisitor)(void *ctx, int n, const char **cells);
 int store_open(Store *s, const char *path);
+int store_open_existing(Store *s, const char *path);
 void store_close(Store *s);
 int store_write(Store *s, enum Operation op, const char *company, const char *ref,
                 const char *details, const char *qty, const char *amount);
