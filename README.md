@@ -14,6 +14,12 @@ Extract the entire release archive and run `NativeERP.exe`. Keep `pdfium.dll` al
 6. **Documents → Process image** decodes the first frame of a local file, crops, mirrors, rotates, resizes with aspect ratio preserved and writes JPEG, PNG, BMP or GIF. JPEG byte limits use decimal kilobytes. The encoder tests quality levels from 95 to 5 in steps of five and checks the actual bytes at each step. An unmet limit returns an error with the requested dimensions preserved.
 7. **Support** opens Windows Quick Assist. **Support → Windows Remote Assistance** opens Windows' invitation workflow. For a configured Windows endpoint, **Support → Remote Desktop (RDP)** accepts a host and port and opens the system client with a credential prompt. This can use a LAN. ERP stays open. The Windows provider owns consent, screen transmission, remote input and session termination. Internet connectivity is required for Quick Assist.
 
+## Purchase order reconciliation
+
+Select the company, then **Purchasing → Order reconciliation**. Enter the order reference, or double-click an order, receipt or supplier invoice in the main register. The statement shows the linked documents, ordered, received and invoiced quantities, remaining receipts and received units available to invoice. **Prepare receipt** and **Prepare invoice** fill the posting form. Enter a new document reference before posting. The database checks the current balance and unit price at posting time.
+
+**Save JSON** writes the displayed statement to a new file. The SHA-256 field covers those exact bytes. Review the order again to see subsequent postings. The format is independent of the display language. Integer quantities and SAR halala prices are decimal strings. The statement groups receipts and invoices under the current single-line purchase order. The Arabic guide compares purchase workflows in five ERP systems and describes the export fields. [Purchasing comparison and report](docs/purchasing-ar.md)
+
 ## Storage and scope
 
 The default database lives in `%LOCALAPPDATA%\NativeERP\records.sqlite3`. Set `NATIVE_ERP_WORKSPACE` to select a different default directory. **Workspace → Open existing workspace** opens a selected database in a separate window with its path in the title.

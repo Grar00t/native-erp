@@ -39,10 +39,27 @@ public static class ErpUi {
   },IntPtr.Zero);
   return texts.ToString();
  }
+ [DllImport("user32.dll")] public static extern int GetDlgCtrlID(IntPtr h);
+ [DllImport("user32.dll")] public static extern IntPtr GetParent(IntPtr h);
+ public static IntPtr FileNameEdit(IntPtr dialog){
+  var known=IntPtr.Zero; var byId=IntPtr.Zero;
+  EnumChildWindows(dialog,delegate(IntPtr child,IntPtr unused){
+    var cls=new StringBuilder(64); GetClassName(child,cls,64);
+    if(cls.ToString()!="Edit" || !IsWindowVisible(child))return true;
+    var text=new StringBuilder(300); ReadText(child,13,(IntPtr)300,text);
+    if(text.ToString().StartsWith("purchase-order",StringComparison.OrdinalIgnoreCase)){known=child;return false;}
+    for(var p=child;p!=IntPtr.Zero && p!=dialog;p=GetParent(p)){
+      int id=GetDlgCtrlID(p);
+      if(id==0x47c || id==0x480){byId=child;break;}
+    }
+    return true;
+  },IntPtr.Zero);
+  return known!=IntPtr.Zero?known:byId;
+ }
  public static IntPtr Find(uint id,string cls){
   IntPtr found=IntPtr.Zero;
   EnumWindows(delegate(IntPtr h,IntPtr d){uint pid;GetWindowThreadProcessId(h,out pid);if(pid!=id)return true;
-   var b=new StringBuilder(150);GetClassName(h,b,150);if(b.ToString()!=cls)return true;found=h;return false;},IntPtr.Zero);
+   var b=new StringBuilder(150);GetClassName(h,b,150);if(b.ToString()!=cls || !IsWindowVisible(h))return true;found=h;return false;},IntPtr.Zero);
   return found;
  }
  public struct Rect {public int Left,Top,Right,Bottom;}
@@ -73,13 +90,17 @@ function ControlText($h,$id){
     $buffer.ToString()
 }
 function AwaitResult($panel,[string]$prefix){
-    for($i=0;$i -lt 140;$i++){
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    $value=''
+    while($clock.Elapsed.TotalSeconds -lt 60){
         $value=ControlText $panel 208
-        if($value.StartsWith($prefix)){return $value}
-        if($value -and $value -ne 'Checking records…'){throw "Unexpected recovery result: $value"}
+        if($value.StartsWith($prefix)){
+            if([ErpUi]::IsWindowEnabled((Item $panel 206))){return $value}
+        }
+        elseif($value -and $value -ne 'Checking records…'){throw "Unexpected recovery result: $value"}
         Start-Sleep -Milliseconds 100
     }
-    throw "Missing recovery result: $prefix"
+    throw "Missing recovery result [$prefix] after $([int]$clock.Elapsed.TotalSeconds)s, last status [$value]"
 }
 function Transaction($h,$operation,$ref,$detail,$quantity,$price){
     $null=Msg (Item $h 15) 334 $operation 0
@@ -88,6 +109,30 @@ function Transaction($h,$operation,$ref,$detail,$quantity,$price){
     Fill $h 41 $detail
     Fill $h 42 $quantity
     Fill $h 43 $price
+}
+function OpenOrder($main,[string]$reference){
+    Cmd $main 63
+    $view=AppWindow 'NativeERP.Order'
+    Fill $view 301 $reference
+    Cmd $view 302
+    return $view
+}
+function ExportOrder($view,[string]$path,[string]$result){
+    $null=[ErpUi]::Post($view,273,[IntPtr]306,[IntPtr]::Zero)
+    $dialog=AppWindow '#32770'
+    $edit=[IntPtr]::Zero
+    for($i=0;$i -lt 120 -and $edit -eq [IntPtr]::Zero;$i++){
+        $edit=[ErpUi]::FileNameEdit($dialog)
+        if($edit -eq [IntPtr]::Zero){Start-Sleep -Milliseconds 100}
+    }
+    if($edit -eq [IntPtr]::Zero){throw 'Missing filename edit in Save As'}
+    $null=[ErpUi]::SetText($edit,12,[IntPtr]::Zero,$path)
+    $null=[ErpUi]::Post($dialog,273,[IntPtr]1,[ErpUi]::GetDlgItem($dialog,1))
+    for($i=0;$i -lt 200;$i++){
+        if((ControlText $view 309) -eq $result){return}
+        Start-Sleep -Milliseconds 100
+    }
+    throw "Unexpected export status: $(ControlText $view 309)"
 }
 function AwaitExit($handle){
     $wait=[ErpUi]::WaitForSingleObject($handle,30000)
@@ -215,6 +260,46 @@ try{
     Transaction $h 6 'INV-2' 'PO-4' '2' '125'
     Cmd $h 20
     Check ((State $h) -eq 4) 'contract, order, receipt and invoice posted'
+    $reportHash='80e20e5a8f05d99087fdecd69d204a42f698aa2584962bb26603e022d897efc2'
+    $view=OpenOrder $h 'PO-4'
+    $balance=@(310..314 | ForEach-Object {ControlText $view $_}) -join ','
+    Check ($balance -eq '4,3,2,1,1') 'order reconciliation shows five exact quantities'
+    Check ((Msg (Item $view 304) 4100 0 0) -eq 2) 'order shows its receipt and invoice'
+    Check ((ControlText $view 305) -ceq $reportHash) 'on-screen digest matches the order fixture'
+    Capture $view 'order-en.png'
+    $export=Join-Path $testDir 'كشف أمر الشراء.json'
+    ExportOrder $view $export $export
+    Check ((Get-Sha256 $export) -ceq $reportHash) 'native Save As exports the displayed bytes'
+    $contents=[IO.File]::ReadAllText($export) | ConvertFrom-Json
+    Check ($contents.receipts[0].reference -eq 'GR-3' -and $contents.invoices[0].reference -eq 'INV-2' -and $contents.available_to_invoice -ceq '1') 'export carries both document references and billable balance'
+    if($Evidence){Copy-Item -LiteralPath $export -Destination (Join-Path $Evidence 'order-statement.json')}
+    ExportOrder $view $export 'File exists. Choose a new name.'
+    Check ((Get-Sha256 $export) -ceq $reportHash) 'existing report cannot be overwritten'
+    Fill $view 301 'missing'
+    Cmd $view 302
+    Check ((ControlText $view 305) -eq '' -and ![ErpUi]::IsWindowEnabled((Item $view 306)) -and (ControlText $view 309) -like 'Order not found*') 'missing reference clears the previous statement'
+    Fill $view 301 'PO-4'
+    Cmd $view 302
+    Cmd $view 307
+    Check ((ControlText $h 41) -eq 'PO-4' -and (ControlText $h 42) -eq '1' -and (ControlText $h 40) -eq '' -and (State $h) -eq 4) 'prepare receipt without posting'
+    Transaction $h 5 '' '' '' ''
+    $null=Msg (Item $h 13) 334 3 0
+    Cmd $h (65536+13)
+    $null=Msg (Item $h 14) 256 36 0
+    Cmd $h 63
+    $view=AppWindow 'NativeERP.Order'
+    Check ((ControlText $view 301) -eq 'PO-4' -and (ControlText $view 305) -ceq $reportHash) 'selected receipt opens its owning purchase order'
+    $null=Msg $view 16 0 0
+    $null=Msg (Item $h 13) 334 0 0
+    Cmd $h (65536+13)
+    Cmd $h 32
+    $h=AppWindow 'NativeERP.Main'
+    $view=OpenOrder $h 'PO-4'
+    Check ((ControlText $view 302) -eq 'عرض الأمر' -and (ControlText $view 305) -ceq $reportHash) 'Arabic view produces the same digest'
+    Capture $view 'order-ar.png'
+    $null=Msg $view 16 0 0
+    Cmd $h 32
+    $h=AppWindow 'NativeERP.Main'
     $backup=Join-Path $testDir 'نسخة السجلات.sqlite3'
     $restored=Join-Path $testDir 'recovered workspace.sqlite3'
     Cmd $h 60
@@ -276,14 +361,22 @@ try{
     Transaction $h 6 'INV-OVER' 'PO-4' '2' '125'
     $null=[ErpUi]::Post($h,273,[IntPtr]20,[IntPtr]::Zero)
     $denied=AppWindow '#32770'
-    Check ([ErpUi]::DialogText($denied).Contains('unbilled')) 'over-invoicing blocked on restored order'
+    $denial=[ErpUi]::DialogText($denied)
+    Check ($denial.Contains('unbilled quantity 1') -and $denial.Contains('unit price 125 halalas')) 'over-invoicing blocked with actual quantity and unit price'
     $null=Msg $denied 16 0 0
     for($i=0;$i -lt 50 -and ![ErpUi]::IsWindowEnabled($h);$i++){Start-Sleep -Milliseconds 100}
     if(![ErpUi]::IsWindowEnabled($h)){throw 'The invoice dialog did not dismiss'}
     Check ((State $h) -eq 4) 'rejected invoice leaves register unchanged'
-    Transaction $h 6 'INV-LAST' 'PO-4' '1' '125'
+    Transaction $h 6 '' '' '' ''
+    $view=OpenOrder $h 'PO-4'
+    Cmd $view 308
+    Check ((ControlText $h 40) -eq '' -and (ControlText $h 41) -eq 'PO-4' -and (ControlText $h 42) -eq '1' -and (ControlText $h 43) -eq '125' -and (State $h) -eq 4) 'prepare matched invoice from a restored order'
+    Fill $h 40 'INV-LAST'
     Cmd $h 20
     Check ((State $h) -eq 5) 'remaining unit posted on restored order'
+    $view=OpenOrder $h 'PO-4'
+    Check ((ControlText $view 314) -eq '0' -and (ControlText $view 313) -eq '1' -and ![ErpUi]::IsWindowEnabled((Item $view 308)) -and (ControlText $view 305) -cne $reportHash) 'posting updates the digest and exhausts the invoice balance'
+    $null=Msg $view 16 0 0
     Check (CloseApp $h) 'restored workspace closed'
     Check (((Get-Sha256 $original) -eq $before) -and ((Get-Sha256 $backup) -eq $backupBefore) -and [IO.File]::ReadAllText($badFile) -eq 'damaged workspace') 'original, backup and damaged file preserved'
 } finally {

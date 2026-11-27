@@ -126,12 +126,12 @@ static void start(RecoveryPanel *p, int copying) {
 
 static void finish(RecoveryPanel *p) {
     HWND h = p->panel;
-    p->busy = 0;
+    wchar_t message[600];
+    const wchar_t *result_text = NULL;
     if (p->result == REC_OK) {
         const wchar_t *action = !p->copying  ? T(L"Verified", L"تم التحقق")
                                 : p->restore ? T(L"Restored", L"تمت الاستعادة")
                                              : T(L"Backup saved", L"حُفظت النسخة");
-        wchar_t message[600];
         const RecoveryCounts *n = &p->counts;
         swprintf(message, 600,
                  T(L"%ls. Companies %lld · Contracts %lld · Orders %lld\r\n"
@@ -143,17 +143,21 @@ static void finish(RecoveryPanel *p) {
         wchar_t completed_path[MAX_PATH];
         GetDlgItemTextW(h, p->copying ? DEST : SOURCE, completed_path, MAX_PATH);
         SetDlgItemTextW(h, RESULT_PATH, completed_path);
-        SetDlgItemTextW(h, RESULT, message);
+        result_text = message;
         if (p->copying && p->restore)
             GetDlgItemTextW(h, DEST, p->ready, MAX_PATH);
     } else
-        SetDlgItemTextW(h, RESULT, failure(p->result));
+        result_text = failure(p->result);
     free(p->source);
     free(p->destination);
     p->source = p->destination = NULL;
-    enable_fields(p, TRUE);
-    if (p->close_after)
+    if (p->close_after) {
         DestroyWindow(h);
+        return;
+    }
+    enable_fields(p, TRUE);
+    p->busy = 0;
+    SetDlgItemTextW(h, RESULT, result_text);
 }
 
 static LRESULT CALLBACK panel_proc(HWND h, UINT msg, WPARAM w, LPARAM l) {

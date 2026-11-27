@@ -1,6 +1,7 @@
 #define COBJMACROS
 #include "win.h"
 #include "recovery.h"
+#include "orderwin.h"
 #include <shlobj.h>
 #include <shellapi.h>
 #include <stdio.h>
@@ -211,7 +212,8 @@ static int grid_row(void *ctx, int n, const char **v) {
         return 1;
     int kind = atoi(v[0]);
     LVITEMW row = {0};
-    row.mask = LVIF_TEXT;
+    row.mask = LVIF_TEXT | LVIF_PARAM;
+    row.lParam = kind;
     row.iItem = *count - 1;
     row.pszText = (wchar_t *)scopes[kind][ar];
     int k = ListView_InsertItem(table, &row);
@@ -250,6 +252,36 @@ static void refresh(void) {
         status,
         current ? text : T(L"Create your first company to start.", L"أنشئ شركتك الأولى للبدء."));
 }
+static void posting_error(int op, const char *order_ref) {
+    int receipt_limit = op == RECEIVE && strstr(db.error, "RECEIPT_LIMIT");
+    int invoice_match = op == INVOICE && strstr(db.error, "MATCH_FAILED");
+    if ((!receipt_limit && !invoice_match) || !order_ref || !current) {
+        error_db();
+        return;
+    }
+    char original[sizeof db.error];
+    memcpy(original, db.error, sizeof original);
+    OrderStatement *order = order_read(&db, current, order_ref);
+    if (!order) {
+        memcpy(db.error, original, sizeof original);
+        error_db();
+        return;
+    }
+    wchar_t *ref = widen(order->reference), message[480];
+    if (receipt_limit)
+        swprintf(message, 480, T(L"Order %ls\nRemaining to receive %lld",
+                                 L"أمر الشراء %ls\nالمتبقي للاستلام %lld"),
+                 ref ? ref : L"", (long long)(order->ordered - order->received));
+    else
+        swprintf(message, 480,
+                 T(L"Order %ls\nReceived, unbilled quantity %lld\nOrder unit price %lld halalas",
+                   L"أمر الشراء %ls\nالكمية المستلمة المتاحة للفوترة %lld\nسعر وحدة الأمر %lld هللة"),
+                 ref ? ref : L"", (long long)(order->received - order->invoiced),
+                 (long long)order->unit_price);
+    free(ref);
+    order_free(order);
+    notice(root, message);
+}
 static void save(void) {
     int op = op_index();
     if (op != COMPANY && !current) {
@@ -274,9 +306,58 @@ static void save(void) {
         }
         refresh();
     } else
-        error_db();
+        posting_error(op, v[1]);
     for (int i = 0; i < 4; i++)
         free(v[i]);
+}
+int prepare_order_document(HWND review, enum Operation op, const OrderStatement *order) {
+    if (!current || strcmp(current, order->company) || (op != RECEIVE && op != INVOICE))
+        return 0;
+    int64_t quantity = op == RECEIVE ? order->ordered - order->received
+                                     : order->received - order->invoiced;
+    if (quantity <= 0) return 0;
+    wchar_t *ref = widen(order->reference);
+    if (!ref) return 0;
+    for (int i = 0; i < 4; ++i) {
+        if (!GetWindowTextLengthW(inputs[i])) continue;
+        if (MessageBoxW(review, T(L"Replace the unposted form with this order?",
+                                  L"استبدال بيانات النموذج غير المرحّل ببيانات هذا الأمر؟"),
+                        L"Native ERP", MB_YESNO | MB_DEFBUTTON2 | (ar ? MB_RTLREADING : 0)) != IDYES) {
+            free(ref);
+            return 0;
+        }
+        break;
+    }
+    wchar_t qty[32], price[32] = L"";
+    swprintf(qty, 32, L"%lld", (long long)quantity);
+    if (op == INVOICE) swprintf(price, 32, L"%lld", (long long)order->unit_price);
+    SendMessageW(action, CB_SETCURSEL, op, 0);
+    form_update();
+    SetWindowTextW(inputs[0], L"");
+    SetWindowTextW(inputs[1], ref);
+    SetWindowTextW(inputs[2], qty);
+    SetWindowTextW(inputs[3], price);
+    free(ref);
+    return 1;
+}
+
+static void review_order(HWND h, int index, int selection_only) {
+    if (!current) {
+        if (!selection_only) notice(h, T(L"Select a company first.", L"اختر شركة أولًا."));
+        return;
+    }
+    wchar_t ref[513] = L"";
+    LVITEMW row = {0};
+    row.mask = LVIF_PARAM;
+    row.iItem = index;
+    if (row.iItem >= 0 && ListView_GetItem(table, &row)) {
+        if (row.lParam == ORDERS) {
+            ListView_GetItemText(table, row.iItem, 1, ref, 513);
+        } else if (row.lParam == RECEIPTS || row.lParam == INVOICES) {
+            ListView_GetItemText(table, row.iItem, 2, ref, 513);
+        }
+    }
+    if (!selection_only || ref[0]) order_window(h, &db, current, ref);
 }
 static void place(HWND c, int x, int y, int w, int h) {
     MoveWindow(c, x, y, w, h, TRUE);
@@ -374,6 +455,9 @@ static HMENU menu_bar(void) {
     AppendMenuW(workspace, MF_STRING, 61, T(L"Restore workspace…", L"استعادة مساحة العمل…"));
     AppendMenuW(workspace, MF_STRING, 62, T(L"Open existing workspace…", L"فتح مساحة عمل موجودة…"));
     AppendMenuW(bar, MF_POPUP, (UINT_PTR)workspace, T(L"Workspace", L"مساحة العمل"));
+    HMENU purchasing = CreatePopupMenu();
+    AppendMenuW(purchasing, MF_STRING, 63, T(L"Order reconciliation…", L"تسوية أمر الشراء…"));
+    AppendMenuW(bar, MF_POPUP, (UINT_PTR)purchasing, T(L"Purchasing", L"المشتريات"));
     AppendMenuW(files, MF_STRING, 30, T(L"PDF workspace…", L"مساحة عمل PDF…"));
     AppendMenuW(files, MF_STRING, 33, T(L"Process image…", L"معالجة صورة…"));
     AppendMenuW(help, MF_STRING, 31, T(L"Quick Assist (internet)", L"المساعدة السريعة (إنترنت)"));
@@ -429,6 +513,19 @@ static LRESULT CALLBACK window_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_GETMINMAXINFO:
         ((MINMAXINFO *)l)->ptMinTrackSize = (POINT){830, 580};
         return 0;
+    case WM_NOTIFY: {
+        NMHDR *event = (NMHDR *)l;
+        if (event->hwndFrom == table && event->code == NM_DBLCLK) {
+            int clicked = ((NMITEMACTIVATE *)l)->iItem;
+            if (clicked >= 0) review_order(h, clicked, 1);
+            return 0;
+        }
+        if (event->hwndFrom == table && event->code == NM_RETURN) {
+            review_order(h, ListView_GetNextItem(table, -1, LVNI_FOCUSED), 1);
+            return 0;
+        }
+        break;
+    }
     case WM_TIMER:
         KillTimer(h, 1);
         refresh();
@@ -449,6 +546,8 @@ static LRESULT CALLBACK window_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             save();
         if (id == 60 || id == 61)
             recovery_window(h, id == 60 ? database : NULL, NULL);
+        if (id == 63)
+            review_order(h, ListView_GetNextItem(table, -1, LVNI_SELECTED), 0);
         if (id == 62)
             choose_workspace(h);
         if (id == 30)

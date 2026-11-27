@@ -1,7 +1,15 @@
 param([switch]$Offline,[string]$Pdf)
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot\FileHash.ps1"
+function Get-ReleaseCommit([string]$Repository){
+    $id=& git -C $Repository rev-parse HEAD
+    if($LASTEXITCODE){throw 'A committed checkout is required for a release'}
+    $changes=& git -C $Repository status --porcelain --untracked-files=normal
+    if($LASTEXITCODE -or $changes){throw 'Package from a clean checkout'}
+    return $id
+}
 $root=Split-Path -Parent $PSScriptRoot
+$commit=Get-ReleaseCommit $root
 & "$PSScriptRoot\Build.ps1" -Offline:$Offline
 $bin=Join-Path $root 'build-win\Release'
 $work=Join-Path $root ('dist\run-'+[Guid]::NewGuid())
@@ -19,12 +27,12 @@ Copy-Item "$root\docs" $payload -Recurse
 $tests = & ctest --test-dir "$root\build-win" -C Release -V 2>&1
 if ($LASTEXITCODE) { throw 'CTest receipt failed' }
 $tests | Set-Content -Encoding UTF8 "$evidence\ctest.txt"
-$commit=& git -C $root rev-parse HEAD
-if($LASTEXITCODE){throw 'A committed checkout is required for a release'}
-if((& git -C $root status --porcelain --untracked-files=normal)){throw 'Release from a clean checkout'}
+if((Get-ReleaseCommit $root) -ne $commit){throw 'Checkout changed during package creation'}
 $receipt=[ordered]@{
     commit=$commit;utc=[DateTime]::UtcNow.ToString('o')
     tests='ctest.txt';desktop='desktop.txt'
+    order_statement=[ordered]@{file='verification/order-statement.json';sha256=(Get-Sha256 (Join-Path $evidence 'order-statement.json'))}
+    purchasing_comparison=[ordered]@{file='docs/purchasing-ar.md';sha256=(Get-Sha256 (Join-Path $payload 'docs/purchasing-ar.md'))}
     sha256=[ordered]@{}
 }
 foreach($name in 'NativeERP.exe','pdf-inspect.exe','pdfium.dll'){
