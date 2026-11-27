@@ -1,0 +1,7 @@
+/build*/
+/.deps/
+/.build-location
+/dist/
+/.vs/
+*.sqlite3*
+/build-*.log

@@ -1,0 +1,15 @@
+# Release verification
+
+The Windows package contains output from the current build in `verification/`. Run `scripts/Package.ps1` from a clean commit. Passing the native tests and desktop checks is required before the script creates a release archive. A failing check retains diagnostics in the build tree. Reference inputs and workflow test records live in temporary directories.
+
+| Evidence | Condition |
+|---|---|
+| store | Empty live database, company scope, Arabic literal search, valid and invalid contract transitions, partial receipts, strict price matching, overflow, posted journal immutability, rollback of failed audit and reopen |
+| pdf | Generate a two-page PDF containing a text object and an image-only page. Inspect bounds, draw raster pixels, replace a supported object, verify the saved text, reject unsafe replacements and existing outputs, reorder, rotate, merge and extract |
+| image | Use the Windows codecs to crop, rotate, scale, mirror, encode and decode. Verify dimensions, byte ceiling, refusal to overwrite and an unattainable ceiling |
+| desktop | Launch NativeERP.exe in a unique workspace; read native control state; switch layout; create and persist a company and contract; search; open image and PDF windows; restart |
+| pdf-inspect | On a supplied document, scan each page and return the actual number of pages and top-level text objects |
+
+The Windows and Linux PDFium builds are pinned to upstream bundle tag `chromium/8179`. SHA-256 of the Windows x64 TGZ is `836a77c9053f624839c66010cddea7b675628a36b8831d2330178bb169d241b6`. SHA-256 of the Linux x64 TGZ is `b4766a6bf2856efbcc6c3cc7d6ae9022bdc6bb36ddc1acdd92d1f1873f773f4b`. The pinned archives are the non-V8 release assets.
+
+A two-person support session, physical printer output, HEIC codec availability, Arabic editing with subset fonts, enterprise identity and multi-client PostgreSQL transactions have separate acceptance conditions. A successful desktop launch or native test does not verify them.
