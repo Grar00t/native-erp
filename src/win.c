@@ -257,6 +257,21 @@ static int grid_row(void *ctx, int n, const char **v) {
     }
     return 1;
 }
+/* SQLite advances data_version on this connection when another connection commits.
+   Returning from a modal window must preserve the selected row in an unchanged register. */
+static int workspace_changed(void) {
+    static sqlite3_int64 last_version = -1;
+    sqlite3_stmt *statement = NULL;
+    int changed = 1;
+    if (sqlite3_prepare_v2(db.db, "PRAGMA data_version", -1, &statement, NULL) == SQLITE_OK &&
+        sqlite3_step(statement) == SQLITE_ROW) {
+        sqlite3_int64 version = sqlite3_column_int64(statement, 0);
+        changed = version != last_version;
+        last_version = version;
+    }
+    sqlite3_finalize(statement);
+    return changed;
+}
 static void refresh(void) {
     SendMessageW(table, WM_SETREDRAW, FALSE, 0);
     ListView_DeleteAllItems(table);
@@ -573,6 +588,7 @@ static void create_controls(HWND h) {
     submit = control(h, L"BUTTON", L"", WS_TABSTOP | BS_DEFPUSHBUTTON, 20);
     status = control(h, L"STATIC", L"", SS_CENTERIMAGE, 21);
     dashboard_register_height(table);
+    (void)workspace_changed();
     companies();
     SendMessageW(action, CB_SETCURSEL, current ? CONTRACT : COMPANY, 0);
     form_update();
@@ -656,7 +672,8 @@ static LRESULT CALLBACK window_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_CTLCOLORLISTBOX:
         return (LRESULT)native_surface((HDC)w, NATIVE_CARD, NATIVE_INK);
     case WM_ACTIVATE:
-        if (LOWORD(w) != WA_INACTIVE && status && !rebuilding && !refreshing_workspace) {
+        if (LOWORD(w) != WA_INACTIVE && status && !rebuilding && !refreshing_workspace &&
+            workspace_changed()) {
             refreshing_workspace = 1;
             companies();
             dashboard_update(&dashboard, &db, current);

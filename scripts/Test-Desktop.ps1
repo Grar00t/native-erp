@@ -336,6 +336,7 @@ try{
     $view=AppWindow 'NativeERP.Order'
     Check ((ControlText $view 301) -eq 'PO-4' -and (ControlText $view 305) -ceq $reportHash) 'selected receipt opens its owning purchase order'
     $null=Msg $view 16 0 0
+    Check ((Msg (Item $h 14) 4108 -1 2) -ge 0) 'closing reconciliation preserves the selected register row'
     $null=Msg (Item $h 13) 334 0 0
     Cmd $h (65536+13)
     Cmd $h 32
