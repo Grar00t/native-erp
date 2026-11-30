@@ -65,7 +65,7 @@ def table_rows(path):
 
 def documentation_url(cell, host):
     links = re.findall(r"\]\((https?://[^ )]+)\)", cell)
-    if len(links) != 1:
+    if len(links) != 1 or len(re.findall(r"https?://", cell)) != 1:
         return False
     parts = urlsplit(links[0])
     return parts.scheme == "https" and parts.hostname in {host, "www." + host}
@@ -91,8 +91,13 @@ def check_matrix(root, tests):
     if not rows or rows[0] != ["Capability", "Odoo", "ERPNext", "Dolibarr", "Tryton", "NativeERP"]:
         yield "Missing ERP matrix header"
         return
-    if len(rows) <= 2:
-        yield "Empty ERP matrix"
+    required = {"Multiline PO", "Partial receipt", "3-way match", "Price variance", "Moving average",
+                "Inventory balance after receipt rounding", "FIFO", "Trial balance", "Period lock",
+                "VAT 15%", "Invoice XML and QR tags 1–5 offline", "ZATCA Phase 2 submission",
+                "Offline SQLite business database", "Hash-chained audit"}
+    counts = collections.Counter(row[0] for row in rows[2:])
+    if set(counts) != required or any(count != 1 for count in counts.values()):
+        yield "Missing, duplicate or unregistered ERP matrix capability"
     for cells in rows[2:]:
         if len(cells) != 6:
             yield "Invalid ERP matrix row: " + repr(cells)
@@ -101,8 +106,8 @@ def check_matrix(root, tests):
             if not documentation_url(cell, host) and not (host == "docs.tryton.org" and
                     documentation_url(cell, "downloads-cdn.tryton.org")):
                 yield f"{cells[0]}: expected one documentation URL for {host}"
-        evidence = re.findall(r"`([A-Za-z0-9_]+)`", cells[5])
-        if not evidence or any(item != "UNVERIFIED" and item not in tests for item in evidence):
+        evidence = re.fullmatch(r"`([A-Za-z0-9_]+)`", cells[5])
+        if not evidence or (evidence[1] != "UNVERIFIED" and evidence[1] not in tests):
             yield f"{cells[0]}: unregistered NativeERP evidence"
 
 
