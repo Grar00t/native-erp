@@ -1,0 +1,121 @@
+name: NativeERP CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: ${{ matrix.target == 'head' && 'linux' || 'retro-linux' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(github.event_name == 'pull_request' && (github.head_ref == 'arch01/erp-depth' || github.head_ref == 'arch01/windows-fix') && '["head","base"]' || '["head"]') }}
+    env:
+      SOURCE_SHA: ${{ matrix.target == 'base' && github.event.pull_request.base.sha || github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - name: Verify source and pinned Linux PDFium
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          curl --fail --location --retry 3 -o "$RUNNER_TEMP/pdfium.tgz" https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/8179/pdfium-linux-x64.tgz
+          echo "b4766a6bf2856efbcc6c3cc7d6ae9022bdc6bb36ddc1acdd92d1f1873f773f4b  $RUNNER_TEMP/pdfium.tgz" | sha256sum --check
+          mkdir -p .deps/linux
+          tar -xf "$RUNNER_TEMP/pdfium.tgz" -C .deps/linux
+      - name: Build and run CTest
+        run: |
+          cmake -S . -B build-linux -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build build-linux --parallel 4
+          ctest --test-dir build-linux --no-tests=error --output-on-failure --output-junit product.xml
+      - name: Run documentation gates
+        if: (matrix.target == 'head' && github.head_ref == 'arch01/erp-depth') || hashFiles('tests/docs/CMakeLists.txt') != ''
+        run: ctest --test-dir build-linux/doc-gates --no-tests=error -V --output-junit gates.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-${{ env.SOURCE_SHA }}-${{ matrix.target }}
+          path: |
+            build-linux/**/Testing/Temporary/*Test*.log
+            build-linux/**/*.xml
+          if-no-files-found: error
+
+  windows:
+    name: ${{ matrix.target == 'head' && 'windows' || 'retro-windows' }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(github.event_name == 'pull_request' && (github.head_ref == 'arch01/erp-depth' || github.head_ref == 'arch01/windows-fix') && '["head","base"]' || '["head"]') }}
+    defaults:
+      run:
+        working-directory: source
+        shell: pwsh
+    env:
+      SOURCE_SHA: ${{ matrix.target == 'base' && github.event.pull_request.base.sha || github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          path: source
+          persist-credentials: false
+      - name: Check out the acceptance harness for the historical binary
+        if: matrix.target == 'base'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: harness
+          persist-credentials: false
+      - name: Enter MSVC and build the exact source
+        run: |
+          if ((git rev-parse HEAD) -cne $env:SOURCE_SHA) { throw 'Checkout SHA mismatch' }
+          $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw 'MSVC x64 not found' }
+          Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+          ./scripts/Build.ps1
+          cmake --build build-win --config Release --parallel 3
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Run CTest and verify WIC image test registration
+        run: |
+          ctest --test-dir build-win -C Release --no-tests=error -R '^image$' --output-on-failure
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ctest --test-dir build-win -C Release --no-tests=error --output-on-failure --output-junit product.xml
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Run documentation gates
+        if: (matrix.target == 'head' && github.head_ref == 'arch01/erp-depth') || hashFiles('source/tests/docs/CMakeLists.txt') != ''
+        run: ctest --test-dir build-win/doc-gates -C Release --no-tests=error -V --output-junit gates.xml
+      - name: Capture desktop acceptance and hash binaries
+        env:
+          TARGET_KIND: ${{ matrix.target }}
+        run: |
+          $tools = if ($env:TARGET_KIND -eq 'base') { '../harness/scripts' } else { './scripts' }
+          $exe = (Resolve-Path 'build-win/Release/NativeERP.exe').Path
+          $dll = (Resolve-Path 'build-win/Release/pdfium.dll').Path
+          $evidence = [IO.Directory]::CreateDirectory((Join-Path $PWD 'build-win/acceptance')).FullName
+          . "$tools/FileHash.ps1"
+          @{ 'NativeERP.exe' = Get-Sha256 $exe; 'pdfium.dll' = Get-Sha256 $dll } | ConvertTo-Json | Set-Content "$evidence/binaries.json"
+          $env:NATIVE_ERP_ACCEPTANCE_SOURCE = $PWD.Path
+          & "$tools/Test-Desktop.ps1" -Exe $exe -Evidence $evidence
+          if (!(Test-Path "$evidence/acceptance.json")) { throw 'Missing pixel acceptance receipt' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-${{ env.SOURCE_SHA }}-${{ matrix.target }}
+          path: |
+            source/build-win/Release/NativeERP.exe
+            source/build-win/Release/pdfium.dll
+            source/build-win/acceptance/
+            source/build-win/**/Testing/Temporary/*Test*.log
+            source/build-win/**/*.xml
+          if-no-files-found: error
