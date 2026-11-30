@@ -65,7 +65,7 @@ before treating the ledger and valuation totals as equivalent.
 ## Business-layer API
 
 The domain API is C11 and uses the same SQLite database as the desktop
-application. This change adds no UI workflow. Quantities are whole units;
+application. Quantities are whole units;
 prices, net amounts, taxes, variances and balances are **int64_t** SAR halalas.
 Overflow rejects the transaction.
 
@@ -115,7 +115,7 @@ Accounts have a company-scoped code, Arabic and English names, and one of
 entries require registered account codes. Posted journal headers, lines and
 metadata reject changes and deletion.
 
-**companies.lock_date** exposes the company's first permitted posting date.
+The `companies.lock_date` column exposes the company's first permitted posting date.
 Postings **before** that ISO date are rejected; postings on the date are allowed.
 An empty lock date explicitly unlocks the company. Backup and restore preserve
 this setting.
@@ -150,8 +150,8 @@ party information or timestamp for an exported invoice is rejected.
 **STAMP=UNVERIFIED**, **CLEARANCE=UNVERIFIED**. No CSID onboarding, secp256k1
 signature, FATOORA request, or Phase 2 portal acceptance is implemented. The core
 tax code opens no socket. Exact-byte export hashes are distinct from ZATCA's
-required transformed/canonicalized digest. See the cited
-[capability matrix and tax boundaries](docs/evidence/erp-matrix.md).
+required transformed/canonicalized digest. See the
+[capability matrix](docs/evidence/erp-matrix.md).
 
 ### Audit verification
 
@@ -181,8 +181,7 @@ database. SHA-256 chaining does not authenticate that administrator.
 
 ## Build and verify
 
-CTest uses Python 3 only for independent XML parsing and export-byte verification.
-Python is not a runtime dependency of the application or audit verifier.
+CTest uses Python 3 to resolve documentation evidence, parse exported XML and verify export bytes.
 
 On Windows x64, use Visual Studio 2022 Desktop development with C++, the Windows SDK, CMake and PowerShell.
 
@@ -199,7 +198,8 @@ On Linux, install a C11 compiler, CMake and the SQLite development package. Veri
 ```sh
 cmake -S . -B build-linux
 cmake --build build-linux
-ctest --test-dir build-linux -V
+ctest --test-dir build-linux --output-on-failure
+ctest --test-dir build-linux/doc-gates --output-on-failure
 ```
 
-[Business-layer 14-test receipt](docs/evidence/arch03-linux.json) · [Full CTest output](docs/evidence/arch03-ctest.txt) · [Linux dashboard receipt](docs/evidence/arch01-linux.json) · [Network syscall trace](docs/evidence/arch01-network.txt) · [Image and PDF limits](docs/tools.tsv) · [Earlier desktop receipt](docs/evidence/acceptance.json)
+[Prior 14-test receipt](docs/evidence/arch03-linux.json) · [Prior CTest output](docs/evidence/arch03-ctest.txt) · [Linux dashboard receipt](docs/evidence/arch01-linux.json) · [Network syscall trace](docs/evidence/arch01-network.txt) · [Image and PDF limits](docs/tools.tsv) · [Earlier desktop receipt](docs/evidence/acceptance.json)

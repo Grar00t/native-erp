@@ -96,6 +96,7 @@ endif()
 set(docs_build "${CMAKE_BINARY_DIR}/doc-gates")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS tests/docs/CMakeLists.txt)
 execute_process(COMMAND "${CMAKE_COMMAND}" -S "${CMAKE_SOURCE_DIR}/tests/docs" -B "${docs_build}"
+ "-DPRODUCT_BUILD=${CMAKE_BINARY_DIR}" "-DTEST_PYTHON=${Python3_EXECUTABLE}" "-DBIND_CLAIMS=${BUILD_TESTING}"
  COMMAND_ERROR_IS_FATAL ANY)
 add_custom_target(check-docs ALL
  COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${docs_build}" --output-on-failure --no-tests=error
