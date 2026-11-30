@@ -299,6 +299,8 @@ try{
     Cmd $h 20
     Check ((State $h) -eq 4) 'contract, order, receipt and invoice posted'
     Cmd $h 70
+    Check ([ErpUi]::IsWindowVisible((Item $h 408)) -and (Msg (Item $h 408) 4100 0 0) -eq 5) 'dashboard shows five grouped activity references'
+    Check ((ControlText $h 21) -like '5 of 5 references*4 of 4 register records') 'preview and register counts reflect their displayed units'
     Capture $h 'dashboard-populated-en.png'
     Cmd $h 32
     $h=AppWindow 'NativeERP.Main'

@@ -224,7 +224,7 @@ static void companies(void) {
         SendMessageW(company, CB_SETCURSEL, 0, 0);
     select_company();
 }
-static const wchar_t *translated(const char *s) {
+const wchar_t *translated(const char *s) {
     const char *keys[] = {"DRAFT", "ACTIVE",   "CLOSED",  "COMPANY", "CONTRACT", "ACTIVATE",
                           "CLOSE", "PURCHASE", "RECEIVE", "INVOICE", "JOURNAL"};
     const wchar_t *val[] = {L"مسودة",     L"ساري",      L"مغلق",      L"إنشاء شركة",
@@ -272,12 +272,16 @@ static int workspace_changed(void) {
     sqlite3_finalize(statement);
     return changed;
 }
+static int showing_preview(void) {
+    return page == PAGE_OVERVIEW && !GetWindowTextLengthW(search) &&
+           SendMessageW(scope, CB_GETCURSEL, 0, 0) == ALL;
+}
 static void refresh(void) {
     SendMessageW(table, WM_SETREDRAW, FALSE, 0);
     ListView_DeleteAllItems(table);
     int64_t n = 0;
     char *q = field(search);
-    int ok = 1;
+    int ok = q != NULL;
     if (current && q)
         ok = store_search(&db, current, (enum Scope)SendMessageW(scope, CB_GETCURSEL, 0, 0), q,
                           grid_row, &n);
@@ -286,6 +290,7 @@ static void refresh(void) {
     SendMessageW(table, WM_SETREDRAW, TRUE, 0);
     InvalidateRect(table, NULL, TRUE);
     if (!ok) {
+        SetWindowTextW(status, T(L"Register read failed", L"تعذرت قراءة السجل"));
         error_db();
         return;
     }
@@ -294,7 +299,15 @@ static void refresh(void) {
              T(L"%lld of %lld records   ·   ¹ SAR halalas; unit price on orders and invoices",
                L"%lld من %lld سجل   ·   ¹ المبالغ بالهللات، وسعر الوحدة للأوامر والفواتير"),
              (long long)(n > 500 ? 500 : n), (long long)n);
-    SetWindowTextW(status, current ? text : T(L"0 of 0 records", L"0 من 0 سجل"));
+    if (showing_preview() && dashboard.available)
+        swprintf(text, 240,
+                 T(L"%d of %lld references  ·  %lld of %lld register records",
+                   L"%d من %lld مرجع  ·  %lld من %lld سجل"),
+                 dashboard.counts.shown, (long long)dashboard.counts.references,
+                 (long long)(n > 500 ? 500 : n), (long long)n);
+    else if (showing_preview())
+        swprintf(text, 240, L"%ls", T(L"Dashboard read failed", L"تعذرت قراءة لوحة المعلومات"));
+    SetWindowTextW(status, text);
 }
 static void posting_error(int op, const char *order_ref) {
     int receipt_limit = op == RECEIVE && strstr(db.error, "RECEIPT_LIMIT");
@@ -313,15 +326,17 @@ static void posting_error(int op, const char *order_ref) {
     }
     wchar_t *ref = widen(order->reference), message[480];
     if (receipt_limit)
-        swprintf(message, 480, T(L"Order %ls\nRemaining to receive %lld",
-                                 L"أمر الشراء %ls\nالمتبقي للاستلام %lld"),
-                 ref ? ref : L"", (long long)(order->ordered - order->received));
+        swprintf(
+            message, 480,
+            T(L"Order %ls\nRemaining to receive %lld", L"أمر الشراء %ls\nالمتبقي للاستلام %lld"),
+            ref ? ref : L"", (long long)(order->ordered - order->received));
     else
-        swprintf(message, 480,
-                 T(L"Order %ls\nReceived, unbilled quantity %lld\nOrder unit price %lld halalas",
-                   L"أمر الشراء %ls\nالكمية المستلمة المتاحة للفوترة %lld\nسعر وحدة الأمر %lld هللة"),
-                 ref ? ref : L"", (long long)(order->received - order->invoiced),
-                 (long long)order->unit_price);
+        swprintf(
+            message, 480,
+            T(L"Order %ls\nReceived, unbilled quantity %lld\nOrder unit price %lld halalas",
+              L"أمر الشراء %ls\nالكمية المستلمة المتاحة للفوترة %lld\nسعر وحدة الأمر %lld هللة"),
+            ref ? ref : L"", (long long)(order->received - order->invoiced),
+            (long long)order->unit_price);
     free(ref);
     order_free(order);
     notice(root, message);
@@ -359,16 +374,21 @@ static void save(void) {
 int prepare_order_document(HWND review, enum Operation op, const OrderStatement *order) {
     if (!current || strcmp(current, order->company) || (op != RECEIVE && op != INVOICE))
         return 0;
-    int64_t quantity = op == RECEIVE ? order->ordered - order->received
-                                     : order->received - order->invoiced;
-    if (quantity <= 0) return 0;
+    int64_t quantity =
+        op == RECEIVE ? order->ordered - order->received : order->received - order->invoiced;
+    if (quantity <= 0)
+        return 0;
     wchar_t *ref = widen(order->reference);
-    if (!ref) return 0;
+    if (!ref)
+        return 0;
     for (int i = 0; i < 4; ++i) {
-        if (!GetWindowTextLengthW(inputs[i])) continue;
-        if (MessageBoxW(review, T(L"Replace the unposted form with this order?",
-                                  L"استبدال بيانات النموذج غير المرحّل ببيانات هذا الأمر؟"),
-                        L"Native ERP", MB_YESNO | MB_DEFBUTTON2 | (ar ? MB_RTLREADING : 0)) != IDYES) {
+        if (!GetWindowTextLengthW(inputs[i]))
+            continue;
+        if (MessageBoxW(review,
+                        T(L"Replace the unposted form with this order?",
+                          L"استبدال بيانات النموذج غير المرحّل ببيانات هذا الأمر؟"),
+                        L"Native ERP",
+                        MB_YESNO | MB_DEFBUTTON2 | (ar ? MB_RTLREADING : 0)) != IDYES) {
             free(ref);
             return 0;
         }
@@ -376,7 +396,8 @@ int prepare_order_document(HWND review, enum Operation op, const OrderStatement 
     }
     wchar_t qty[32], price[32] = L"";
     swprintf(qty, 32, L"%lld", (long long)quantity);
-    if (op == INVOICE) swprintf(price, 32, L"%lld", (long long)order->unit_price);
+    if (op == INVOICE)
+        swprintf(price, 32, L"%lld", (long long)order->unit_price);
     set_page(PAGE_POST);
     SendMessageW(action, CB_SETCURSEL, op, 0);
     form_update();
@@ -390,7 +411,8 @@ int prepare_order_document(HWND review, enum Operation op, const OrderStatement 
 
 static void review_order(HWND h, int index, int selection_only) {
     if (!current) {
-        if (!selection_only) notice(h, T(L"Select a company first.", L"اختر شركة أولًا."));
+        if (!selection_only)
+            notice(h, T(L"Select a company first.", L"اختر شركة أولًا."));
         return;
     }
     wchar_t ref[513] = L"";
@@ -404,7 +426,8 @@ static void review_order(HWND h, int index, int selection_only) {
             ListView_GetItemText(table, row.iItem, 2, ref, 513);
         }
     }
-    if (!selection_only || ref[0]) order_window(h, &db, current, ref);
+    if (!selection_only || ref[0])
+        order_window(h, &db, current, ref);
 }
 static void visible(HWND h, int show) {
     ShowWindow(h, show ? SW_SHOWNA : SW_HIDE);
@@ -470,6 +493,19 @@ static void layout(void) {
     }
     int table_y = top + (overview && empty ? 100 : 52);
     native_place(table, x + gap, table_y, list_card.right - x - gap * 2, bottom - table_y - gap);
+    int preview = showing_preview();
+    visible(table, !preview);
+    visible(dashboard.preview, preview);
+    SetWindowTextW(list_title, preview ? T(L"Recent references", L"أحدث المراجع")
+                                       : T(L"Company register", L"سجل الشركة"));
+    if (preview) {
+        int pw = list_card.right - x - gap * 2;
+        native_place(dashboard.preview, x + gap, table_y, pw, bottom - table_y - gap);
+        pw -= GetSystemMetrics(SM_CXVSCROLL) + 4;
+        ListView_SetColumnWidth(dashboard.preview, 0, pw * 42 / 100);
+        ListView_SetColumnWidth(dashboard.preview, 1, pw * 38 / 100);
+        ListView_SetColumnWidth(dashboard.preview, 2, pw * 20 / 100);
+    }
     const int shares[] = {17, 18, 24, 17, 9, 15};
     int table_width = list_card.right - x - gap * 2 - GetSystemMetrics(SM_CXVSCROLL) - 4;
     for (int i = 0; i < 6; ++i)
@@ -507,6 +543,24 @@ static void set_page(int next) {
     if (page == PAGE_OVERVIEW)
         dashboard_update(&dashboard, &db, current);
     layout();
+}
+static void open_activity(HWND owner, int index) {
+    if (!current || !dashboard.available || index < 0 || index >= dashboard.counts.shown)
+        return;
+    const DashboardActivity *entry = &dashboard.counts.recent[index];
+    wchar_t *ref = widen(entry->order_ref[0] ? entry->order_ref : entry->reference);
+    if (!ref)
+        return;
+    if (entry->order_ref[0])
+        order_window(owner, &db, current, ref);
+    else {
+        set_page(PAGE_REGISTER);
+        SendMessageW(scope, CB_SETCURSEL, HISTORY, 0);
+        SetWindowTextW(search, ref);
+        refresh();
+        SetFocus(table);
+    }
+    free(ref);
 }
 static void support(HWND owner) {
     wchar_t explorer[MAX_PATH];
@@ -687,11 +741,36 @@ static LRESULT CALLBACK window_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     case WM_NOTIFY: {
         NMHDR *event = (NMHDR *)l;
+        if (event->hwndFrom == dashboard.preview) {
+            if (event->code == NM_DBLCLK || event->code == NM_RETURN) {
+                int row = event->code == NM_DBLCLK
+                              ? ((NMITEMACTIVATE *)l)->iItem
+                              : ListView_GetNextItem(dashboard.preview, -1, LVNI_FOCUSED);
+                open_activity(h, row);
+                return 0;
+            }
+            if (event->code == NM_CUSTOMDRAW) {
+                NMLVCUSTOMDRAW *draw = (NMLVCUSTOMDRAW *)l;
+                if (draw->nmcd.dwDrawStage == CDDS_PREPAINT)
+                    return CDRF_NOTIFYITEMDRAW;
+                if (draw->nmcd.dwDrawStage == CDDS_ITEMPREPAINT)
+                    return CDRF_NOTIFYSUBITEMDRAW;
+                if (draw->nmcd.dwDrawStage == (CDDS_ITEMPREPAINT | CDDS_SUBITEM) &&
+                    draw->iSubItem != 1 && dashboard.available) {
+                    wchar_t value[128];
+                    ListView_GetItemText(dashboard.preview, (int)draw->nmcd.dwItemSpec,
+                                         draw->iSubItem, value, 128);
+                    return native_ltr_cell(dashboard.preview, draw, value,
+                                           draw->iSubItem == 2 ? DT_RIGHT : DT_LEFT);
+                }
+            }
+        }
         if (event->hwndFrom == table && event->code == NM_CUSTOMDRAW)
             return dashboard_register_draw(table, (NMLVCUSTOMDRAW *)l);
         if (event->hwndFrom == table && event->code == NM_DBLCLK) {
             int clicked = ((NMITEMACTIVATE *)l)->iItem;
-            if (clicked >= 0) review_order(h, clicked, 1);
+            if (clicked >= 0)
+                review_order(h, clicked, 1);
             return 0;
         }
         if (event->hwndFrom == table && event->code == NM_RETURN) {
@@ -702,6 +781,7 @@ static LRESULT CALLBACK window_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     }
     case WM_TIMER:
         KillTimer(h, 1);
+        layout();
         refresh();
         return 0;
     case WM_COMMAND: {
@@ -730,8 +810,10 @@ static LRESULT CALLBACK window_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             refresh();
             layout();
         }
-        if (id == 13 && ev == CBN_SELCHANGE)
+        if (id == 13 && ev == CBN_SELCHANGE) {
+            layout();
             refresh();
+        }
         if (id == 15 && ev == CBN_SELCHANGE)
             form_update();
         if (id == 20)
@@ -808,8 +890,9 @@ static HWND new_root(int show) {
         native_caption(h);
         if (selected_file) {
             wchar_t title[MAX_PATH + 48];
-            swprintf(title, MAX_PATH + 48, T(L"Native ERP · Company records · %ls",
-                                              L"Native ERP · سجلات الشركات · %ls"), database);
+            swprintf(title, MAX_PATH + 48,
+                     T(L"Native ERP · Company records · %ls", L"Native ERP · سجلات الشركات · %ls"),
+                     database);
             SetWindowTextW(h, title);
         }
         ShowWindow(h, show);
@@ -864,7 +947,8 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE old, PWSTR command, int show) {
     const wchar_t *startup_error = NULL;
     if (!recover) {
         char *path = valid_path ? utf8(database) : NULL;
-        int opened = path && (selected_file ? store_open_existing(&db, path) : store_open(&db, path));
+        int opened =
+            path && (selected_file ? store_open_existing(&db, path) : store_open(&db, path));
         if (opened && selected_file && recovery_validate_open(db.db, NULL) != REC_OK) {
             store_close(&db);
             opened = 0;
@@ -872,8 +956,9 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE old, PWSTR command, int show) {
         free(path);
         if (!opened) {
             recover = 1;
-            startup_error = T(L"Could not open the workspace. Select a backup to recover into a new file.",
-                              L"تعذر فتح مساحة العمل. اختر نسخة احتياطية لاستعادتها إلى ملف جديد.");
+            startup_error =
+                T(L"Could not open the workspace. Select a backup to recover into a new file.",
+                  L"تعذر فتح مساحة العمل. اختر نسخة احتياطية لاستعادتها إلى ملف جديد.");
         }
     }
     FPDF_InitLibrary();
@@ -890,10 +975,13 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE old, PWSTR command, int show) {
     wc.hbrBackground = NULL;
     RegisterClassW(&wc);
     if (recover) {
-        if (!recovery_window(NULL, NULL, startup_error)) return 1;
+        if (!recovery_window(NULL, NULL, startup_error))
+            return 1;
     } else {
-        if (!new_root(show)) return 1;
-        if (argv && argc == 2 && !selected_file) show_pdf_file(root, argv[1]);
+        if (!new_root(show))
+            return 1;
+        if (argv && argc == 2 && !selected_file)
+            show_pdf_file(root, argv[1]);
     }
     if (argv)
         LocalFree(argv);

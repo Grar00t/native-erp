@@ -2,11 +2,10 @@
 #include <dwmapi.h>
 #include <stdlib.h>
 
-#define NATIVE_ENTRY(key, r, g, b, roles) {RGB(r, g, b), roles},
 static const struct {
     COLORREF color;
     unsigned roles;
-} colors[] = {NATIVE_PALETTE(NATIVE_ENTRY)};
+} colors[] = {NATIVE_PALETTE(NATIVE_COLORREF_ENTRY)};
 static HFONT fonts[FONT_COUNT];
 
 COLORREF native_color(NativeColor key) {
@@ -149,7 +148,7 @@ LRESULT native_ltr_cell(HWND list, NMLVCUSTOMDRAW *d, const wchar_t *text, UINT 
     return CDRF_SKIPDEFAULT;
 }
 void native_pill(HDC dc, RECT r, const wchar_t *label, NativeColor bg, NativeColor fg, int rtl) {
-    rounded(dc, r, native_color(bg), native_color(bg), (r.bottom - r.top) / 2);
+    rounded(dc, r, native_color(bg), native_color(bg), NATIVE_CARD_RADIUS);
     native_text(dc, r, label, FONT_BODY, fg, DT_CENTER, rtl);
 }
 HBRUSH native_surface(HDC dc, NativeColor bg, NativeColor ink) {
@@ -204,7 +203,8 @@ static LRESULT CALLBACK button_proc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR
     case WM_MOUSEMOVE:
         if (!s->hover) {
             TRACKMOUSEEVENT track = {sizeof track, TME_LEAVE, h, 0};
-            TrackMouseEvent(&track);
+            if (!TrackMouseEvent(&track))
+                break;
             s->hover = 1;
             animate(h, s);
         }
@@ -227,6 +227,7 @@ static LRESULT CALLBACK button_proc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR
         /* fall through */
     case WM_LBUTTONUP:
     case WM_CAPTURECHANGED:
+    case WM_KILLFOCUS:
     case WM_CANCELMODE:
         s->down = 0;
         animate(h, s);
