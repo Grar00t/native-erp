@@ -76,7 +76,7 @@ add_executable(audit-verify src/audit_verify.c)
 target_link_libraries(audit-verify PRIVATE records)
 if(BUILD_TESTING)
  find_package(Python3 COMPONENTS Interpreter REQUIRED)
- foreach(kind migrate_v1_v2 three_way_match price_variance valuation_avg valuation_balance trial_balance period_lock zatca_tlv hash_chain)
+ foreach(kind migrate_v1_v2 three_way_match price_variance valuation_avg valuation_balance fifo trial_balance period_lock zatca_tlv hash_chain)
   add_executable(${kind}_test tests/${kind}_test.c)
   target_link_libraries(${kind}_test PRIVATE records)
   add_test(NAME ${kind}_test COMMAND ${CMAKE_COMMAND} -Dkind=${kind}

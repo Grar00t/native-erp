@@ -26,6 +26,11 @@ int purchase_receive(Store *, const char *company, const char *ref, const char *
                      const char *posting_date, const PurchaseDocumentLine *, size_t count);
 int purchase_invoice(Store *, const char *company, const char *ref, const char *po,
                      const char *posting_date, const PurchaseDocumentLine *, size_t count);
+/* Configure before the first receipt. Issues debit a caller-selected expense account.
+   The output receives the posted cost only after the transaction commits. */
+int purchase_set_cost_method(Store *, const char *company, const char *item, const char *method);
+int purchase_issue(Store *, const char *company, const char *ref, const char *item,
+                   const char *date, const char *expense_account, int64_t qty, int64_t *cost_halalas);
 int purchase_set_tolerance(Store *, const char *company, int64_t halalas);
 
 /* Compatibility hooks. Caller owns a transaction; legacy headers already exist.

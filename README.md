@@ -93,17 +93,18 @@ clears **GRNI** to **AP**, posts the accepted price variance, and posts input ta
 to **VAT_INPUT**. These operations, document lines and the event append share
 one write transaction.
 
-Receipt valuation maintains quantity and weighted-average unit cost per company
+Average costing maintains quantity and weighted-average unit cost per company
 and item. It aggregates the receipt's lines for an item, divides existing carrying
 value plus incoming value by the new quantity, and rounds the unit cost half up
 to one halala **once per receipt and item**. Stock-ledger rows record the resulting
 quantity, average and rounding difference. The difference between rounded carrying
-value and unrounded receipt valuation posts through **VALUATION_ROUNDING**, and the transaction compares the company's INVENTORY debit balance with the sum of quantity × average cost across all items before committing.
+value and unrounded receipt valuation posts through **VALUATION_ROUNDING**, and the transaction compares the company's INVENTORY debit balance with the sum of carrying values across all items before committing.
 
-Valuation exports contain quantity, average and carrying value. Reconciliation
+Call **purchase_set_cost_method** before the first receipt to select **avg** or **fifo** for a company and item. Existing items default to **avg**. **purchase_issue** uses the posting order of stock-ledger layers for FIFO and the current rounded unit cost for average items. The issue credits INVENTORY, debits the specified expense account and records the issue and allocations in one transaction. The fixture receives 1,260 halalas, issues 440 and retains 820. **fifo_test** verifies the journal and both reports.
+
+Valuation exports contain the cost method, quantity and carrying value. The average column applies to average costing. Reconciliation
 exports contain received-not-invoiced quantity/value at the PO price and posted
-price variance. CSV and JSON are separate receipts. This branch implements
-receipt valuation; it adds neither FIFO nor an outbound stock-issue workflow.
+price variance. CSV and JSON are separate receipts.
 
 ### Accounts, dates and reports
 

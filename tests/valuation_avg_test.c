@@ -55,7 +55,7 @@ int main(void) {
           999);
     ExportReceipt csv = {0}, json = {0};
     CHECK(purchase_valuation(&s, "A", &csv, &json));
-    CHECK(strstr(csv.data, "\"A\",\"ITEM\",3,102,306\n") != NULL);
+    CHECK(strstr(csv.data, "\"A\",\"ITEM\",3,102,306,avg\n") != NULL);
     CHECK(strstr(json.data, "\"total_halalas\":\"306\"") != NULL);
     char digest[65];
     CHECK(hash_sha256(csv.data, csv.length, digest) && !strcmp(digest, csv.sha256));

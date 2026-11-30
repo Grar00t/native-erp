@@ -2,6 +2,7 @@
 #include "recovery.h"
 #include "purchase.h"
 #include "purchase_schema.h"
+#include "stock_schema.h"
 #include "audit.h"
 #include "audit_schema.h"
 #include <stdio.h>
@@ -109,7 +110,24 @@ static const char *const account_schema[] = {
     "variance','expense');END;",
     NULL};
 
-int store_schema_v2(Store *s) {
+int store_has_costing(sqlite3 *db) {
+    sqlite3_stmt *p = NULL;
+    const char *q = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='item_cost_methods'";
+    int present = -1;
+    if (sqlite3_prepare_v2(db, q, -1, &p, NULL) == SQLITE_OK && sqlite3_step(p) == SQLITE_ROW)
+        present = sqlite3_column_int(p, 0);
+    sqlite3_finalize(p);
+    return present;
+}
+
+static int install_costing(Store *s) {
+    for (size_t i = 0; stock_schema[i]; ++i)
+        if (!exec(s, stock_schema[i]))
+            return 0;
+    return 1;
+}
+
+static int build_schema_v2(Store *s, int costing) {
     for (size_t i = 0; account_schema[i]; ++i)
         if (!exec(s, account_schema[i]))
             return 0;
@@ -119,6 +137,8 @@ int store_schema_v2(Store *s) {
     for (size_t i = 0; audit_schema_sql[i]; ++i)
         if (!exec(s, audit_schema_sql[i]))
             return 0;
+    if (costing && !install_costing(s))
+        return 0;
     /* No invented transaction values: all original quantities/prices map to line 1.
        Unknown legacy item identity is the company-scoped PO reference. */
     if (!exec(s, "INSERT INTO purchase_documents(company,kind,ref,posting_date,legacy) SELECT "
@@ -150,13 +170,17 @@ int store_schema_v2(Store *s) {
     return purchase_rebuild_valuation(s) && audit_migrate(s) && exec(s, "PRAGMA user_version=2");
 }
 
-int store_schema_reference(Store *s, int version) {
+int store_schema_v2(Store *s) {
+    return build_schema_v2(s, 1);
+}
+
+int store_schema_reference_for_costing(Store *s, int version, int costing) {
     memset(s, 0, sizeof *s);
     if (sqlite3_open(":memory:", &s->db) != SQLITE_OK)
         return 0;
     int ok = exec(s, "BEGIN") && store_schema_v1(s->db);
     if (ok && version == 2)
-        ok = store_schema_v2(s);
+        ok = build_schema_v2(s, costing);
     if (ok)
         ok = exec(s, "COMMIT");
     if (!ok || (version != 1 && version != 2)) {
@@ -164,6 +188,10 @@ int store_schema_reference(Store *s, int version) {
         return 0;
     }
     return 1;
+}
+
+int store_schema_reference(Store *s, int version) {
+    return store_schema_reference_for_costing(s, version, 1);
 }
 
 static int snapshot(Store *s, const char *path) {
@@ -215,6 +243,14 @@ int store_prepare_schema(Store *s, const char *path, int create) {
         }
     } else if (ok && (app != STORE_APPLICATION_ID || version != 2))
         ok = error(s, "UNKNOWN_DATABASE");
+    else if (ok) {
+        int costing = store_has_costing(s->db);
+        if (costing < 0)
+            ok = error(s, sqlite3_errmsg(s->db));
+        else if (!costing)
+            ok = (recovery_validate_snapshot(s->db, NULL) == REC_OK ||
+                  error(s, "PRE_FIFO_SCHEMA_INVALID")) && install_costing(s);
+    }
     if (ok)
         ok = exec(s, "COMMIT");
     if (!ok)

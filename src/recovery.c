@@ -46,7 +46,8 @@ static int current_format(sqlite3 *db) {
 static int schema_matches(sqlite3 *db) {
     Store reference;
     int version = one_value(db, "PRAGMA user_version", "1") == SQLITE_OK ? 1 : 2;
-    if (!store_schema_reference(&reference, version))
+    int costing = store_has_costing(db);
+    if (costing < 0 || !store_schema_reference_for_costing(&reference, version, costing))
         return 0;
     const char *query = "SELECT type,name,tbl_name,sql FROM sqlite_master "
                         "WHERE name NOT GLOB 'sqlite_*' ORDER BY name,type";
@@ -109,7 +110,6 @@ static int v2_relations(sqlite3 *db) {
         "SELECT 1 FROM receipt_lines r JOIN order_lines o ON o.company=r.company AND o.po=r.po AND o.line_no=r.order_line_no WHERE r.unit_price_halalas<>o.unit_price_halalas OR r.description<>o.description LIMIT 1",
         "SELECT 1 FROM invoice_lines i JOIN order_lines o ON o.company=i.company AND o.po=i.po AND o.line_no=i.order_line_no JOIN purchase_documents d ON d.company=i.company AND d.ref=i.invoice AND d.kind='INVOICE' WHERE abs(i.unit_price_halalas-o.unit_price_halalas)>d.tolerance_halalas OR i.variance_halalas<>(i.unit_price_halalas-o.unit_price_halalas)*i.qty OR i.tax_code<>o.tax_code OR i.description<>o.description LIMIT 1",
         "SELECT 1 FROM receipt_lines r LEFT JOIN stock_ledger l ON l.company=r.company AND l.receipt=r.receipt AND l.line_no=r.line_no WHERE l.id IS NULL OR l.qty<>r.qty OR l.unit_price_halalas<>r.unit_price_halalas LIMIT 1",
-        "SELECT 1 FROM inventory i WHERE NOT EXISTS(SELECT 1 FROM stock_ledger l WHERE l.company=i.company AND l.item=i.item) OR i.qty<>(SELECT resulting_qty FROM stock_ledger l WHERE l.company=i.company AND l.item=i.item ORDER BY id DESC LIMIT 1) OR i.average_halalas<>(SELECT average_halalas FROM stock_ledger l WHERE l.company=i.company AND l.item=i.item ORDER BY id DESC LIMIT 1) LIMIT 1",
         "SELECT 1 FROM journal j LEFT JOIN journal_meta m ON m.company=j.company AND m.ref=j.ref WHERE m.ref IS NULL OR (SELECT count(*) FROM journal_lines l WHERE l.company=j.company AND l.ref=j.ref)<2 OR j.amount<>(SELECT coalesce(sum(debit_halalas),0) FROM journal_lines l WHERE l.company=j.company AND l.ref=j.ref) OR j.amount<>(SELECT coalesce(sum(credit_halalas),0) FROM journal_lines l WHERE l.company=j.company AND l.ref=j.ref) OR (m.free_text_override=0 AND EXISTS(SELECT 1 FROM journal_lines l WHERE l.company=j.company AND l.ref=j.ref AND l.account_code IS NULL)) LIMIT 1",
         NULL
     };

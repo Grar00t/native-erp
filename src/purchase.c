@@ -1,5 +1,6 @@
 #include "purchase.h"
 #include "accounts.h"
+#include "store_migrate.h"
 #include "audit.h"
 #include "hash.h"
 #include "tax.h"
@@ -196,28 +197,37 @@ static int group_amount(Store *s, const char *company, const char *receipt, cons
 static int movement_group(Store *s, const char *company, const char *item, const char *receipt,
                           int64_t *rounding) {
     sqlite3_stmt *p = NULL;
-    if (!prepare(s, &p, "SELECT qty,average_halalas FROM inventory WHERE company=? AND item=?"))
+    if (!prepare(s, &p, "SELECT coalesce(i.qty,0),coalesce(i.value_halalas,0),"
+                        "coalesce(m.cost_method,'avg') FROM (SELECT ?1 AS company,?2 AS item) k "
+                        "LEFT JOIN stock_positions i USING(company,item) LEFT JOIN item_cost_methods m USING(company,item)"))
         return 0;
     int ok = text(p, 1, company) && text(p, 2, item);
     int rc = ok ? sqlite3_step(p) : SQLITE_ERROR;
-    int64_t old_qty = 0, old_average = 0;
+    int64_t old_qty = 0, old_value = 0;
+    int fifo = 0;
     if (rc == SQLITE_ROW) {
         old_qty = sqlite3_column_int64(p, 0);
-        old_average = sqlite3_column_int64(p, 1);
+        old_value = sqlite3_column_int64(p, 1);
+        fifo = !strcmp((const char *)sqlite3_column_text(p, 2), "fifo");
+        ok = sqlite3_column_type(p, 1) == SQLITE_INTEGER || fail(s, "VALUATION_OVERFLOW");
     } else if (rc != SQLITE_DONE)
         ok = fail(s, sqlite3_errmsg(s->db));
     sqlite3_finalize(p);
-    int64_t incoming_qty = 0, incoming = 0, old_value, value, total, average, carrying;
+    int64_t incoming_qty = 0, incoming = 0, value, total, average, carrying;
     if (!ok || !group_amount(s, company, receipt, item, &incoming_qty, &incoming))
         return 0;
-    if (old_qty < 0 || old_average < 0 || !multiply(old_qty, old_average, &old_value) ||
+    if (old_qty < 0 || old_value < 0 ||
         !add(old_value, incoming, &value) || !add(old_qty, incoming_qty, &total))
         return fail(s, "VALUATION_OVERFLOW");
-    average = value / total;
-    if (value % total >= total / 2 + total % 2)
-        ++average;
-    if (!multiply(total, average, &carrying))
-        return fail(s, "VALUATION_OVERFLOW");
+    average = 0;
+    carrying = value;
+    if (!fifo) {
+        average = value / total;
+        if (value % total >= total / 2 + total % 2)
+            ++average;
+        if (!multiply(total, average, &carrying))
+            return fail(s, "VALUATION_OVERFLOW");
+    }
     if (rounding)
         *rounding = carrying - value;
     if (!prepare(s, &p,
@@ -240,10 +250,11 @@ static int movement_group(Store *s, const char *company, const char *item, const
     while (ok && (rc = sqlite3_step(p)) == SQLITE_ROW) {
         int64_t line = sqlite3_column_int64(p, 0), qty = sqlite3_column_int64(p, 1),
                 price = sqlite3_column_int64(p, 2);
-        int64_t line_cost, line_value, allocation;
-        if (!add(running_qty, qty, &running_qty) || !multiply(running_qty, average, &line_value) ||
-            !multiply(qty, price, &line_cost) ||
-            !add(line_value - previous_value, -line_cost, &allocation)) {
+        int64_t line_cost, line_value, allocation = 0;
+        if (!add(running_qty, qty, &running_qty) || !multiply(qty, price, &line_cost) ||
+            (fifo ? !add(previous_value, line_cost, &line_value) :
+                    (!multiply(running_qty, average, &line_value) ||
+                     !add(line_value - previous_value, -line_cost, &allocation)))) {
             ok = fail(s, "VALUATION_OVERFLOW");
             break;
         }
@@ -492,15 +503,13 @@ static int next_posted_amount(Store *s, sqlite3_stmt *p, int64_t *amount) {
    free-text journals contribute to the same account as in accounts_report(). */
 static int inventory_matches_journal(Store *s, const char *company) {
     sqlite3_stmt *p = NULL;
-    if (!prepare(s, &p, "SELECT qty,average_halalas FROM inventory WHERE company=?"))
+    if (!prepare(s, &p, "SELECT value_halalas FROM stock_positions WHERE company=?"))
         return 0;
     int64_t carrying = 0;
     int ok = text(p, 1, company), rc = SQLITE_ERROR;
     while (ok && (rc = sqlite3_step(p)) == SQLITE_ROW) {
-        int64_t value;
-        if (sqlite3_column_type(p, 0) != SQLITE_INTEGER ||
-            sqlite3_column_type(p, 1) != SQLITE_INTEGER ||
-            !multiply(sqlite3_column_int64(p, 0), sqlite3_column_int64(p, 1), &value) ||
+        int64_t value = sqlite3_column_int64(p, 0);
+        if (sqlite3_column_type(p, 0) != SQLITE_INTEGER || value < 0 ||
             !add(carrying, value, &carrying))
             ok = fail(s, "VALUATION_OVERFLOW");
     }
@@ -760,6 +769,120 @@ int purchase_legacy(Store *s, enum Operation op, const char *company, const char
     clear_line(&l);
     return ok;
 }
+int purchase_set_cost_method(Store *s, const char *company, const char *item, const char *method) {
+    if (!valid(company, 96) || !valid(item, 512) || !method ||
+        (strcmp(method, "avg") && strcmp(method, "fifo")))
+        return fail(s, "INVALID_COST_METHOD");
+    if (!sql(s, "BEGIN IMMEDIATE"))
+        return 0;
+    sqlite3_stmt *p = NULL;
+    int ok = prepare(s, &p,
+        "SELECT coalesce((SELECT cost_method FROM item_cost_methods WHERE company=?1 AND item=?2),'avg'),"
+        "EXISTS(SELECT 1 FROM stock_ledger WHERE company=?1 AND item=?2) FROM company WHERE code=?1");
+    if (!ok)
+        return finish(s, 0);
+    int rc = text(p, 1, company) && text(p, 2, item) ? sqlite3_step(p) : SQLITE_ERROR;
+    int same = rc == SQLITE_ROW && !strcmp((const char *)sqlite3_column_text(p, 0), method);
+    int posted = rc == SQLITE_ROW && sqlite3_column_int(p, 1);
+    sqlite3_finalize(p);
+    if (rc != SQLITE_ROW)
+        return finish(s, fail(s, "COMPANY_NOT_FOUND"));
+    if (same)
+        return finish(s, 1);
+    if (posted)
+        return finish(s, fail(s, "COST_METHOD_POSTED"));
+    ok = prepare(s, &p, "INSERT INTO item_cost_methods(company,item,cost_method) VALUES(?,?,?)"
+                        " ON CONFLICT(company,item) DO UPDATE SET cost_method=excluded.cost_method");
+    if (ok)
+        ok = done(s, p, text(p, 1, company) && text(p, 2, item) && text(p, 3, method));
+    return finish(s, ok && audit_append(s, company, item, "COST_METHOD", method));
+}
+
+static int allocate_fifo(Store *s, const char *company, const char *item, const char *ref,
+                         int64_t requested, int64_t *cost) {
+    /* Ordered receipt IDs are the posting order. The running sum is over currently open units. */
+    const char *q =
+        "WITH layers AS (SELECT id,remaining_qty,"
+        "sum(remaining_qty) OVER(ORDER BY id ROWS UNBOUNDED PRECEDING) AS last_unit "
+        "FROM stock_open_layers WHERE company=?1 AND item=?2 AND remaining_qty>0) "
+        "INSERT INTO stock_issue_layers(company,ref,layer_id,qty) "
+        "SELECT ?1,?3,id,min(remaining_qty,?4-(last_unit-remaining_qty)) "
+        "FROM layers WHERE last_unit-remaining_qty<?4 ORDER BY id";
+    sqlite3_stmt *p = NULL;
+    if (!prepare(s, &p, q) ||
+        !done(s, p, text(p, 1, company) && text(p, 2, item) && text(p, 3, ref) &&
+                    sqlite3_bind_int64(p, 4, requested) == SQLITE_OK))
+        return 0;
+    if (!prepare(s, &p, "SELECT sum(a.qty),sum(a.qty*l.unit_price_halalas) FROM stock_issue_layers a"
+                        " JOIN stock_ledger l ON l.id=a.layer_id WHERE a.company=? AND a.ref=?"))
+        return 0;
+    int ok = text(p, 1, company) && text(p, 2, ref) && sqlite3_step(p) == SQLITE_ROW &&
+             sqlite3_column_int64(p, 0) == requested && sqlite3_column_type(p, 1) == SQLITE_INTEGER;
+    if (ok)
+        *cost = sqlite3_column_int64(p, 1);
+    sqlite3_finalize(p);
+    return ok || fail(s, "FIFO_LAYER_BALANCE");
+}
+
+int purchase_issue(Store *s, const char *company, const char *ref, const char *item,
+                   const char *date, const char *expense, int64_t qty, int64_t *cost_halalas) {
+    if (!cost_halalas || qty <= 0 || !valid(company, 96) || !valid(ref, 96) ||
+        !valid(item, 512) || !valid(expense, 96) || !accounts_valid_date(date))
+        return fail(s, "INVALID_STOCK_ISSUE");
+    if (!sql(s, "BEGIN IMMEDIATE"))
+        return 0;
+    sqlite3_stmt *p = NULL;
+    int ok = accounts_check_date(s, company, date) &&
+             prepare(s, &p, "SELECT i.qty,i.average_halalas,i.cost_method,"
+                       "(SELECT max(id) FROM stock_ledger WHERE company=i.company AND item=i.item) "
+                       "FROM stock_positions i JOIN accounts a ON a.company=i.company AND a.code=?3"
+                       " AND a.type='expense' WHERE i.company=?1 AND i.item=?2");
+    if (!ok)
+        return finish(s, 0);
+    int rc = text(p, 1, company) && text(p, 2, item) && text(p, 3, expense) ?
+             sqlite3_step(p) : SQLITE_ERROR;
+    if (rc != SQLITE_ROW) {
+        sqlite3_finalize(p);
+        return finish(s, fail(s, "STOCK_OR_EXPENSE_UNAVAILABLE"));
+    }
+    int64_t on_hand = sqlite3_column_int64(p, 0), average = sqlite3_column_int64(p, 1);
+    int fifo = !strcmp((const char *)sqlite3_column_text(p, 2), "fifo");
+    int64_t anchor = sqlite3_column_int64(p, 3), cost = 0;
+    sqlite3_finalize(p);
+    if (on_hand < qty)
+        return finish(s, fail(s, "STOCK_OR_EXPENSE_UNAVAILABLE"));
+    char digest[65], journal[80];
+    if (!hash_sha256(ref, strlen(ref), digest))
+        return finish(s, fail(s, "HASH_FAILED"));
+    snprintf(journal, sizeof journal, "ISSUE:%s", digest);
+    ok = fifo ? allocate_fifo(s, company, item, ref, qty, &cost) :
+                (multiply(qty, average, &cost) || fail(s, "VALUATION_OVERFLOW"));
+    if (ok && prepare(s, &p, "INSERT INTO stock_issues(company,item,ref,posting_date,expense_account,"
+                             "qty,cost_halalas,after_layer,journal_ref) VALUES(?,?,?,?,?,?,?,?,?)")) {
+        ok = done(s, p, text(p, 1, company) && text(p, 2, item) && text(p, 3, ref) &&
+                  text(p, 4, date) && text(p, 5, expense) && sqlite3_bind_int64(p, 6, qty) == SQLITE_OK &&
+                  sqlite3_bind_int64(p, 7, cost) == SQLITE_OK && sqlite3_bind_int64(p, 8, anchor) == SQLITE_OK &&
+                  text(p, 9, journal));
+    } else
+        ok = 0;
+    if (ok && prepare(s, &p, "UPDATE inventory SET qty=qty-?3,"
+                             "average_halalas=CASE WHEN qty=?3 THEN 0 ELSE average_halalas END"
+                             " WHERE company=?1 AND item=?2"))
+        ok = done(s, p, text(p, 1, company) && text(p, 2, item) && sqlite3_bind_int64(p, 3, qty) == SQLITE_OK);
+    else
+        ok = 0;
+    if (ok && cost)
+        ok = accounts_post_in_transaction(s, company, journal, date, expense, "INVENTORY", cost);
+    if (ok)
+        ok = inventory_matches_journal(s, company) &&
+             audit_document(s, company, ref, "STOCK_ISSUE", date, item, 0,
+                "SELECT qty,cost_halalas,expense_account,after_layer FROM stock_issues WHERE company=? AND ref=?");
+    if (!finish(s, ok))
+        return 0;
+    *cost_halalas = cost;
+    return 1;
+}
+
 int purchase_rebuild_valuation(Store *s) {
     sqlite3_stmt *p = NULL;
     if (!prepare(s, &p,
@@ -788,6 +911,53 @@ int purchase_rebuild_valuation(Store *s) {
     return ok;
 }
 
+static int validate_stock_issues(Store *s) {
+    /* Quantities before and after every receipt must agree with issue posting order.
+       A later FIFO layer can be used only after every earlier layer was exhausted. */
+    const char *queries[] = {
+        "SELECT 1 FROM stock_issues u JOIN stock_ledger l ON l.id=u.after_layer "
+        "JOIN stock_positions i ON i.company=u.company AND i.item=u.item "
+        "LEFT JOIN journal j ON j.company=u.company AND j.ref=u.journal_ref "
+        "LEFT JOIN journal_meta m ON m.company=u.company AND m.ref=u.journal_ref "
+        "WHERE l.company<>u.company OR l.item<>u.item OR "
+        "(u.cost_halalas>0 AND (j.amount IS NULL OR j.amount<>u.cost_halalas OR j.debit<>u.expense_account"
+        " OR j.credit<>'INVENTORY' OR m.posting_date<>u.posting_date)) OR "
+        "(u.cost_halalas=0 AND j.ref IS NOT NULL) OR "
+        "(i.cost_method='avg' AND (u.cost_halalas<>u.qty*l.average_halalas OR EXISTS("
+        "SELECT 1 FROM stock_issue_layers a WHERE a.company=u.company AND a.ref=u.ref))) OR "
+        "(i.cost_method='fifo' AND (u.qty<>(SELECT coalesce(sum(a.qty),0) FROM stock_issue_layers a "
+        "WHERE a.company=u.company AND a.ref=u.ref) OR u.cost_halalas<>(SELECT coalesce(sum(a.qty*r.unit_price_halalas),0)"
+        " FROM stock_issue_layers a JOIN stock_ledger r ON r.id=a.layer_id WHERE a.company=u.company AND a.ref=u.ref))) LIMIT 1",
+        "SELECT 1 FROM stock_issue_layers a JOIN stock_issues u ON u.company=a.company AND u.ref=a.ref "
+        "JOIN stock_ledger l ON l.id=a.layer_id WHERE l.company<>u.company OR l.item<>u.item OR l.id>u.after_layer "
+        "OR EXISTS(SELECT 1 FROM stock_ledger prior WHERE prior.company=l.company AND prior.item=l.item AND prior.id<l.id"
+        " AND prior.qty<>(SELECT coalesce(sum(b.qty),0) FROM stock_issue_layers b JOIN stock_issues used "
+        "ON used.company=b.company AND used.ref=b.ref WHERE b.layer_id=prior.id AND used.id<=u.id)) LIMIT 1",
+        "SELECT 1 FROM stock_open_layers WHERE remaining_qty<0 LIMIT 1",
+        "SELECT 1 FROM stock_ledger l JOIN item_cost_methods m ON m.company=l.company AND m.item=l.item "
+        "JOIN receipt_lines r ON r.company=l.company AND r.receipt=l.receipt AND r.line_no=l.line_no "
+        "JOIN order_lines o ON o.company=r.company AND o.po=r.po AND o.line_no=r.order_line_no "
+        "WHERE m.cost_method='fifo' AND (o.item<>l.item OR r.qty<>l.qty OR r.unit_price_halalas<>l.unit_price_halalas "
+        "OR l.rounding_halalas<>0 OR l.average_halalas<>0 OR l.resulting_qty<>l.qty+coalesce("
+        "(SELECT prev.resulting_qty-(SELECT coalesce(sum(u.qty),0) FROM stock_issues u WHERE u.after_layer=prev.id) "
+        " FROM stock_ledger prev WHERE prev.company=l.company AND prev.item=l.item AND prev.id<l.id ORDER BY prev.id DESC LIMIT 1),0)) LIMIT 1",
+        "SELECT 1 FROM stock_positions i WHERE i.cost_method='fifo' AND (i.average_halalas<>0 OR "
+        "typeof(i.value_halalas)<>'integer' OR i.qty<>(SELECT coalesce(sum(o.remaining_qty),0) FROM stock_open_layers o"
+        " WHERE o.company=i.company AND o.item=i.item)) LIMIT 1",
+        NULL
+    };
+    for (size_t i = 0; queries[i]; ++i) {
+        sqlite3_stmt *p = NULL;
+        if (!prepare(s, &p, queries[i]))
+            return 0;
+        int rc = sqlite3_step(p);
+        sqlite3_finalize(p);
+        if (rc != SQLITE_DONE)
+            return fail(s, "STOCK_ISSUE_DATA");
+    }
+    return 1;
+}
+
 int purchase_validate_valuation(Store *s) {
     sqlite3_stmt *p = NULL;
     const char *missing =
@@ -801,17 +971,27 @@ int purchase_validate_valuation(Store *s) {
     sqlite3_finalize(p);
     if (rc != SQLITE_DONE)
         return fail(s, "VALUATION_DATA");
-    const char *q = "SELECT "
+    int costing = store_has_costing(s->db);
+    if (costing < 0 || (costing && !validate_stock_issues(s)))
+        return 0;
+    char *q = sqlite3_mprintf("SELECT "
                     "l.company,l.item,l.receipt,l.line_no,l.qty,l.unit_price_halalas,l.resulting_"
                     "qty,l.average_halalas,l.rounding_halalas,"
-                    "r.qty,r.unit_price_halalas,o.item,i.qty,i.average_halalas FROM stock_ledger l "
+                    "r.qty,r.unit_price_halalas,o.item,i.qty,i.average_halalas,%s FROM stock_ledger l "
                     "LEFT JOIN receipt_lines r ON r.company=l.company AND r.receipt=l.receipt AND "
                     "r.line_no=l.line_no "
                     "LEFT JOIN order_lines o ON o.company=r.company AND o.po=r.po AND "
                     "o.line_no=r.order_line_no "
                     "LEFT JOIN inventory i ON i.company=l.company AND i.item=l.item "
-                    "ORDER BY l.company COLLATE BINARY,l.item COLLATE BINARY,l.id";
-    if (!prepare(s, &p, q))
+                    "%s ORDER BY l.company COLLATE BINARY,l.item COLLATE BINARY,l.id",
+                    costing ? "(SELECT coalesce(sum(u.qty),0) FROM stock_issues u WHERE u.after_layer=l.id)" : "0",
+                    costing ? "WHERE NOT EXISTS(SELECT 1 FROM item_cost_methods m WHERE m.company=l.company "
+                              "AND m.item=l.item AND m.cost_method='fifo')" : "");
+    if (!q)
+        return fail(s, "OUT_OF_MEMORY");
+    int prepared = prepare(s, &p, q);
+    sqlite3_free(q);
+    if (!prepared)
         return 0;
     char *company = NULL, *item = NULL, *receipt = NULL;
     int64_t qty = 0, average = 0, previous_value = 0, final_qty = 0, final_average = 0;
@@ -890,6 +1070,17 @@ int purchase_validate_valuation(Store *s) {
         }
         previous_value = line_value;
         last_line = line;
+        int64_t issued = sqlite3_column_int64(p, 14);
+        if (issued) {
+            if (qty != group_final_qty || issued < 0 || issued > qty) {
+                ok = 0;
+                break;
+            }
+            qty -= issued;
+            group_final_qty = qty;
+            if (!qty)
+                average = 0;
+        }
         final_qty = sqlite3_column_int64(p, 12);
         final_average = sqlite3_column_int64(p, 13);
     }
@@ -928,21 +1119,23 @@ int purchase_valuation(Store *s, const char *company, ExportReceipt *csv, Export
     memset(csv, 0, sizeof *csv);
     memset(json, 0, sizeof *json);
     sqlite3_stmt *p = NULL;
-    const char *q = "SELECT item,qty,average_halalas FROM inventory WHERE company=? ORDER BY item "
+    const char *q = "SELECT item,qty,average_halalas,cost_method,value_halalas FROM stock_positions WHERE company=? ORDER BY item "
                     "COLLATE BINARY";
     if (!prepare(s, &p, q))
         return 0;
     int ok = text(p, 1, company), rc = SQLITE_ERROR, first = 1;
     int64_t total = 0;
     Buffer c = {0}, j = {0};
-    literal(&c, "company,item,quantity,average_halalas,value_halalas\n");
+    literal(&c, "company,item,quantity,average_halalas,value_halalas,cost_method\n");
     literal(&j, "{\"format\":\"native-erp.valuation.v2\",\"company\":");
     quoted(&j, company, 0);
     literal(&j, ",\"items\":[");
     while (ok && (rc = sqlite3_step(p)) == SQLITE_ROW) {
         const char *item = (const char *)sqlite3_column_text(p, 0);
-        int64_t qty = sqlite3_column_int64(p, 1), average = sqlite3_column_int64(p, 2), value;
-        if (!item || !valid(item, 512) || !multiply(qty, average, &value) ||
+        int64_t qty = sqlite3_column_int64(p, 1), average = sqlite3_column_int64(p, 2);
+        int64_t value = sqlite3_column_int64(p, 4);
+        const char *method = (const char *)sqlite3_column_text(p, 3);
+        if (!item || !method || !valid(item, 512) || sqlite3_column_type(p, 4) != SQLITE_INTEGER || value < 0 ||
             !add(total, value, &total)) {
             ok = fail(s, "VALUATION_OVERFLOW");
             break;
@@ -950,16 +1143,21 @@ int purchase_valuation(Store *s, const char *company, ExportReceipt *csv, Export
         quoted(&c, company, 1);
         literal(&c, ",");
         quoted(&c, item, 1);
-        format(&c, ",%" PRId64 ",%" PRId64 ",%" PRId64 "\n", qty, average, value);
+        format(&c, ",%" PRId64 ",", qty);
+        if (!strcmp(method, "avg"))
+            format(&c, "%" PRId64, average);
+        format(&c, ",%" PRId64 ",%s\n", value, method);
         if (!first)
             literal(&j, ",");
         first = 0;
         literal(&j, "{\"item\":");
         quoted(&j, item, 0);
-        format(&j,
-               ",\"quantity\":\"%" PRId64 "\",\"average_halalas\":\"%" PRId64
-               "\",\"value_halalas\":\"%" PRId64 "\"}",
-               qty, average, value);
+        format(&j, ",\"quantity\":\"%" PRId64 "\",\"average_halalas\":", qty);
+        if (!strcmp(method, "avg"))
+            format(&j, "\"%" PRId64 "\"", average);
+        else
+            literal(&j, "null");
+        format(&j, ",\"value_halalas\":\"%" PRId64 "\",\"cost_method\":\"%s\"}", value, method);
     }
     if (ok && rc != SQLITE_DONE)
         ok = fail(s, sqlite3_errmsg(s->db));
