@@ -1,4 +1,8 @@
 #include "store.h"
+#include "store_migrate.h"
+#include "purchase.h"
+#include "accounts.h"
+#include "audit.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -49,16 +53,8 @@ static int sql(Store *s, const char *q) {
         return 1;
     return fail(s, sqlite3_errmsg(s->db));
 }
-static int number(Store *s, const char *q, int *v) {
-    sqlite3_stmt *p = NULL;
-    int ok =
-        sqlite3_prepare_v2(s->db, q, -1, &p, NULL) == SQLITE_OK && sqlite3_step(p) == SQLITE_ROW;
-    if (ok)
-        *v = sqlite3_column_int(p, 0);
-    else
-        fail(s, sqlite3_errmsg(s->db));
-    sqlite3_finalize(p);
-    return ok;
+int store_schema_v1(sqlite3 *db) {
+    return sqlite3_exec(db, schema, NULL, NULL, NULL) == SQLITE_OK;
 }
 static int open_store(Store *s, const char *path, int create) {
     memset(s, 0, sizeof *s);
@@ -69,22 +65,8 @@ static int open_store(Store *s, const char *path, int create) {
         return 0;
     }
     sqlite3_busy_timeout(s->db, 5000);
-    int version = 0, app = 0, objects = 0;
-    int ok = sql(s, "PRAGMA foreign_keys=ON;BEGIN IMMEDIATE") &&
-             number(s, "PRAGMA user_version", &version) && number(s, "PRAGMA application_id", &app);
-    if (ok && create && app == 0 && version == 0) {
-        ok = number(s, "SELECT count(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'",
-                    &objects);
-        if (ok)
-            ok = objects == 0 ? sql(s, schema) : fail(s, "UNKNOWN_DATABASE");
-    } else if (ok && (version != 1 || app != 1313165904))
-        ok = fail(s, "UNKNOWN_DATABASE");
-    if (ok)
-        ok = sql(s, "COMMIT");
-    if (!ok) {
-        sqlite3_exec(s->db, "ROLLBACK", NULL, NULL, NULL);
-        store_close(s);
-    }
+    int ok = store_prepare_schema(s, path, create);
+    if (!ok) store_close(s);
     return ok;
 }
 int store_open(Store *s, const char *path) {
@@ -181,10 +163,24 @@ int store_write(Store *s, enum Operation op, const char *company, const char *re
     }
     if (!sql(s, "BEGIN IMMEDIATE"))
         return 0;
-    int ok = execute(s, stmts[op], v, nv, n, nn);
-    const char *ev[] = {company, op == COMPANY ? company : ref, actions[op]};
-    if (ok)
-        ok = execute(s, "INSERT INTO event(company,ref,action) VALUES(?,?,?)", ev, 3, NULL, 0);
+    int ok = 1;
+    if (op != COMPANY) {
+        sqlite3_stmt *date = NULL;
+        ok = sqlite3_prepare_v2(s->db, "SELECT date('now')", -1, &date, NULL) == SQLITE_OK && sqlite3_step(date) == SQLITE_ROW;
+        if (ok) ok = accounts_check_date(s, company, (const char *)sqlite3_column_text(date, 0));
+        else fail(s, sqlite3_errmsg(s->db));
+        sqlite3_finalize(date);
+    }
+    if (ok) ok = execute(s, stmts[op], v, nv, n, nn);
+    if (ok && (op == PURCHASE || op == RECEIVE || op == INVOICE))
+        ok = purchase_legacy(s, op, company, ref, details, n[0], op == RECEIVE ? 0 : n[1]);
+    if (ok && op == JOURNAL)
+        ok = accounts_legacy(s, company, ref);
+    if (ok) {
+        char *payload = sqlite3_mprintf("ref=%Q;details=%Q;qty=%Q;amount=%Q", ref, details, qty, amount);
+        ok = payload && audit_append(s, company, op == COMPANY ? company : ref, actions[op], payload);
+        sqlite3_free(payload);
+    }
     if (ok)
         ok = sql(s, "COMMIT");
     if (!ok)

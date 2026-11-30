@@ -2,6 +2,10 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include "recovery.h"
+#include "store_migrate.h"
+#include "audit.h"
+#include "purchase.h"
+#include "accounts.h"
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,12 +38,15 @@ static int one_value(sqlite3 *db, const char *query, const char *expected) {
 
 static int current_format(sqlite3 *db) {
     int rc = one_value(db, "PRAGMA application_id", "1313165904");
-    return rc == SQLITE_OK ? one_value(db, "PRAGMA user_version", "1") : rc;
+    if (rc != SQLITE_OK) return rc;
+    rc = one_value(db, "PRAGMA user_version", "1");
+    return rc == SQLITE_MISMATCH ? one_value(db, "PRAGMA user_version", "2") : rc;
 }
 
 static int schema_matches(sqlite3 *db) {
     Store reference;
-    if (!store_open(&reference, ":memory:"))
+    int version = one_value(db, "PRAGMA user_version", "1") == SQLITE_OK ? 1 : 2;
+    if (!store_schema_reference(&reference, version))
         return 0;
     const char *query = "SELECT type,name,tbl_name,sql FROM sqlite_master "
                         "WHERE name NOT GLOB 'sqlite_*' ORDER BY name,type";
@@ -91,37 +98,63 @@ static int read_counts(sqlite3 *db, RecoveryCounts *counts) {
     return ok;
 }
 
+static int v2_relations(sqlite3 *db) {
+    static const char *const queries[] = {
+        "SELECT 1 FROM purchase_documents d WHERE (d.kind='PO' AND NOT EXISTS(SELECT 1 FROM po p WHERE p.company=d.company AND p.ref=d.ref)) OR (d.kind='RECEIPT' AND NOT EXISTS(SELECT 1 FROM receipt r WHERE r.company=d.company AND r.ref=d.ref)) OR (d.kind='INVOICE' AND NOT EXISTS(SELECT 1 FROM invoice i WHERE i.company=d.company AND i.ref=d.ref)) LIMIT 1",
+        "SELECT 1 FROM company c LEFT JOIN company_settings s ON s.company=c.code WHERE s.company IS NULL LIMIT 1",
+        "SELECT 1 FROM po p WHERE NOT EXISTS(SELECT 1 FROM purchase_documents d WHERE d.company=p.company AND d.ref=p.ref AND d.kind='PO') OR p.qty<>(SELECT coalesce(sum(qty),0) FROM order_lines l WHERE l.company=p.company AND l.po=p.ref) OR p.price<>(SELECT unit_price_halalas FROM order_lines l WHERE l.company=p.company AND l.po=p.ref ORDER BY line_no LIMIT 1) LIMIT 1",
+        "SELECT 1 FROM receipt r WHERE NOT EXISTS(SELECT 1 FROM purchase_documents d WHERE d.company=r.company AND d.ref=r.ref AND d.kind='RECEIPT') OR r.qty<>(SELECT coalesce(sum(qty),0) FROM receipt_lines l WHERE l.company=r.company AND l.receipt=r.ref) OR EXISTS(SELECT 1 FROM receipt_lines l WHERE l.company=r.company AND l.receipt=r.ref AND l.po<>r.po) LIMIT 1",
+        "SELECT 1 FROM invoice i WHERE NOT EXISTS(SELECT 1 FROM purchase_documents d WHERE d.company=i.company AND d.ref=i.ref AND d.kind='INVOICE') OR i.qty<>(SELECT coalesce(sum(qty),0) FROM invoice_lines l WHERE l.company=i.company AND l.invoice=i.ref) OR i.price<>(SELECT unit_price_halalas FROM invoice_lines l WHERE l.company=i.company AND l.invoice=i.ref ORDER BY line_no LIMIT 1) OR EXISTS(SELECT 1 FROM invoice_lines l WHERE l.company=i.company AND l.invoice=i.ref AND l.po<>i.po) LIMIT 1",
+        "SELECT 1 FROM order_lines o WHERE (SELECT coalesce(sum(qty),0) FROM receipt_lines r WHERE r.company=o.company AND r.po=o.po AND r.order_line_no=o.line_no)>o.qty OR (SELECT coalesce(sum(qty),0) FROM invoice_lines i WHERE i.company=o.company AND i.po=o.po AND i.order_line_no=o.line_no)>(SELECT coalesce(sum(qty),0) FROM receipt_lines r WHERE r.company=o.company AND r.po=o.po AND r.order_line_no=o.line_no) LIMIT 1",
+        "SELECT 1 FROM receipt_lines r JOIN order_lines o ON o.company=r.company AND o.po=r.po AND o.line_no=r.order_line_no WHERE r.unit_price_halalas<>o.unit_price_halalas OR r.description<>o.description LIMIT 1",
+        "SELECT 1 FROM invoice_lines i JOIN order_lines o ON o.company=i.company AND o.po=i.po AND o.line_no=i.order_line_no JOIN purchase_documents d ON d.company=i.company AND d.ref=i.invoice AND d.kind='INVOICE' WHERE abs(i.unit_price_halalas-o.unit_price_halalas)>d.tolerance_halalas OR i.variance_halalas<>(i.unit_price_halalas-o.unit_price_halalas)*i.qty OR i.tax_code<>o.tax_code OR i.description<>o.description LIMIT 1",
+        "SELECT 1 FROM receipt_lines r LEFT JOIN stock_ledger l ON l.company=r.company AND l.receipt=r.receipt AND l.line_no=r.line_no WHERE l.id IS NULL OR l.qty<>r.qty OR l.unit_price_halalas<>r.unit_price_halalas LIMIT 1",
+        "SELECT 1 FROM inventory i WHERE NOT EXISTS(SELECT 1 FROM stock_ledger l WHERE l.company=i.company AND l.item=i.item) OR i.qty<>(SELECT resulting_qty FROM stock_ledger l WHERE l.company=i.company AND l.item=i.item ORDER BY id DESC LIMIT 1) OR i.average_halalas<>(SELECT average_halalas FROM stock_ledger l WHERE l.company=i.company AND l.item=i.item ORDER BY id DESC LIMIT 1) LIMIT 1",
+        "SELECT 1 FROM journal j LEFT JOIN journal_meta m ON m.company=j.company AND m.ref=j.ref WHERE m.ref IS NULL OR (SELECT count(*) FROM journal_lines l WHERE l.company=j.company AND l.ref=j.ref)<2 OR j.amount<>(SELECT coalesce(sum(debit_halalas),0) FROM journal_lines l WHERE l.company=j.company AND l.ref=j.ref) OR j.amount<>(SELECT coalesce(sum(credit_halalas),0) FROM journal_lines l WHERE l.company=j.company AND l.ref=j.ref) OR (m.free_text_override=0 AND EXISTS(SELECT 1 FROM journal_lines l WHERE l.company=j.company AND l.ref=j.ref AND l.account_code IS NULL)) LIMIT 1",
+        NULL
+    };
+    for (size_t i=0;queries[i];++i) if (!no_rows(db,queries[i])) return 0;
+    sqlite3_stmt *dates=NULL;
+    if (sqlite3_prepare_v2(db,"SELECT posting_date FROM purchase_documents UNION ALL SELECT posting_date FROM journal_meta UNION ALL SELECT lock_date FROM company_settings WHERE lock_date<>''",-1,&dates,NULL)!=SQLITE_OK) return 0;
+    int rc,valid=1;
+    while ((rc=sqlite3_step(dates))==SQLITE_ROW) {
+        const char *date=(const char*)sqlite3_column_text(dates,0);
+        if (sqlite3_column_bytes(dates,0)!=10 || !accounts_valid_date(date)) {valid=0;break;}
+    }
+    sqlite3_finalize(dates);
+    if (!valid || rc!=SQLITE_DONE) return 0;
+    Store s={0};s.db=db;
+    int64_t bad=0;
+    return purchase_validate_valuation(&s) && audit_verify(&s,&bad);
+}
+
+RecoveryStatus recovery_validate_snapshot(sqlite3 *db, RecoveryCounts *counts) {
+    if (!db) return REC_SOURCE;
+    int rc = current_format(db);
+    if (rc != SQLITE_OK) return db_error(rc, rc == SQLITE_MISMATCH ? REC_FORMAT : REC_DAMAGED);
+    if (!schema_matches(db)) return REC_FORMAT;
+    if (one_value(db,"PRAGMA integrity_check","ok") != SQLITE_OK) return REC_DAMAGED;
+    if (!no_rows(db,"PRAGMA foreign_key_check")) return REC_RELATIONS;
+    if (!no_rows(db,
+            "SELECT 1 FROM po p WHERE typeof(p.qty)<>'integer' OR typeof(p.price)<>'integer' OR "
+            "(SELECT coalesce(sum(qty),0) FROM receipt WHERE company=p.company AND po=p.ref)>p.qty OR "
+            "(SELECT coalesce(sum(qty),0) FROM invoice WHERE company=p.company AND po=p.ref)>"
+            "(SELECT coalesce(sum(qty),0) FROM receipt WHERE company=p.company AND po=p.ref) LIMIT 1")) return REC_MATCH;
+    int version=one_value(db,"PRAGMA user_version","1")==SQLITE_OK ? 1:2;
+    if (version==1) {
+        if (!no_rows(db,"SELECT 1 FROM po WHERE price>0 AND qty>9223372036854775807/price LIMIT 1")) return REC_MATCH;
+        if (!no_rows(db,"SELECT 1 FROM invoice i JOIN po p ON p.company=i.company AND p.ref=i.po WHERE typeof(i.qty)<>'integer' OR typeof(i.price)<>'integer' OR i.price<>p.price LIMIT 1")) return REC_MATCH;
+    } else if (!v2_relations(db)) return REC_MATCH;
+    return read_counts(db,counts) ? REC_OK : REC_IO;
+}
+
 RecoveryStatus recovery_validate_open(sqlite3 *db, RecoveryCounts *counts) {
-    if (!db)
-        return REC_SOURCE;
-    int rc = sqlite3_exec(db, "BEGIN", NULL, NULL, NULL);
-    if (rc != SQLITE_OK)
-        return db_error(rc, REC_IO);
-    RecoveryStatus status = REC_OK;
-    rc = current_format(db);
-    if (rc != SQLITE_OK)
-        status = db_error(rc, rc == SQLITE_MISMATCH ? REC_FORMAT : REC_DAMAGED);
-    else if (!schema_matches(db))
-        status = REC_FORMAT;
-    else if (one_value(db, "PRAGMA integrity_check", "ok") != SQLITE_OK)
-        status = REC_DAMAGED;
-    else if (!no_rows(db, "PRAGMA foreign_key_check"))
-        status = REC_RELATIONS;
-    else if (
-        !no_rows(
-            db,
-            "SELECT 1 FROM po p WHERE "
-            "(SELECT coalesce(sum(qty),0) FROM receipt WHERE company=p.company AND po=p.ref)>p.qty "
-            "OR (SELECT coalesce(sum(qty),0) FROM invoice WHERE company=p.company AND po=p.ref)>"
-            "(SELECT coalesce(sum(qty),0) FROM receipt WHERE company=p.company AND po=p.ref) LIMIT "
-            "1") ||
-        !no_rows(db, "SELECT 1 FROM invoice i JOIN po p ON p.company=i.company AND p.ref=i.po "
-                     "WHERE i.price<>p.price LIMIT 1"))
-        status = REC_MATCH;
-    else if (!read_counts(db, counts))
-        status = REC_IO;
-    rc = sqlite3_exec(db, "ROLLBACK", NULL, NULL, NULL); /* End this read transaction. */
-    return status == REC_OK && rc != SQLITE_OK ? REC_IO : status;
+    if (!db) return REC_SOURCE;
+    int rc=sqlite3_exec(db,"BEGIN",NULL,NULL,NULL);
+    if (rc!=SQLITE_OK) return db_error(rc,REC_IO);
+    RecoveryStatus status=recovery_validate_snapshot(db,counts);
+    rc=sqlite3_exec(db,"ROLLBACK",NULL,NULL,NULL);
+    return status==REC_OK && rc!=SQLITE_OK ? REC_IO:status;
 }
 
 static int is_sidecar(const char *path) {

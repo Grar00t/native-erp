@@ -20,6 +20,8 @@ typedef enum {
 } RecoveryStatus;
 
 RecoveryStatus recovery_verify(const char *source, RecoveryCounts *counts);
+/* Caller holds a transaction; used while migration holds the writer reservation. */
+RecoveryStatus recovery_validate_snapshot(sqlite3 *connection, RecoveryCounts *counts);
 RecoveryStatus recovery_validate_open(sqlite3 *connection, RecoveryCounts *counts);
 RecoveryStatus recovery_copy(const char *source, const char *destination, RecoveryCounts *counts);
 

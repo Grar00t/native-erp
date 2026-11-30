@@ -9,6 +9,7 @@
 typedef struct {
     sqlite3 *db;
     char error[320];
+    char backup_path[2048]; /* Populated only when a durable v1 snapshot was published. */
 } Store;
 enum Operation { COMPANY, CONTRACT, ACTIVATE, CLOSE_CONTRACT, PURCHASE, RECEIVE, INVOICE, JOURNAL };
 enum Scope { ALL, CONTRACTS, ORDERS, RECEIPTS, INVOICES, LEDGER, HISTORY };
