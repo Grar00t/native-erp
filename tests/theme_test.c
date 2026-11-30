@@ -53,10 +53,12 @@ int main(void) {
     }
     if (palette[NATIVE_AZURE_REF].roles != NATIVE_GRAPHIC)
         ++bad;
-#define CHECK_GRID(name, value)                                                                    \
-    if (NATIVE_##name <= 0 || NATIVE_##name % NATIVE_UNIT != 0)                                    \
-        ++bad;
-    NATIVE_GRID_METRICS(CHECK_GRID)
+#define GRID_VALUE(name, value) NATIVE_##name
+    const int metrics[] = {NATIVE_GRID_METRICS(GRID_VALUE)};
+#undef GRID_VALUE
+    for (size_t i = 0; i < sizeof metrics / sizeof *metrics; ++i)
+        if (metrics[i] <= 0 || metrics[i] % NATIVE_UNIT != 0)
+            ++bad;
     if (NATIVE_UNIT != 4 || NATIVE_BORDER != 1 || NATIVE_FOCUS_RING != 1 || NATIVE_HOVER_RING != 1)
         ++bad;
     return bad != 0;
