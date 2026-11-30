@@ -42,7 +42,7 @@ void choose_workspace(HWND owner) {
 static void place(HWND h, const wchar_t *cls, const wchar_t *s, DWORD style, int id, int x, int y,
                   int width, int height) {
     HWND item = control(h, cls, s, style, id);
-    MoveWindow(item, x, y, width, height, TRUE);
+    native_place(item, x, y, width, height);
     if (id == SOURCE || id == DEST)
         SendMessageW(item, EM_SETLIMITTEXT, MAX_PATH - 1, 0);
 }
@@ -161,8 +161,13 @@ static void finish(RecoveryPanel *p) {
 }
 
 static LRESULT CALLBACK panel_proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
+    LRESULT paint;
+    if (native_panel_message(msg, w, l, ar, &paint))
+        return paint;
+
     RecoveryPanel *p = (RecoveryPanel *)GetWindowLongPtrW(h, GWLP_USERDATA);
     if (msg == WM_CREATE) {
+        native_caption(h);
         p = ((CREATESTRUCTW *)l)->lpCreateParams;
         SetWindowLongPtrW(h, GWLP_USERDATA, (LONG_PTR)p);
         p->panel = h;
@@ -190,6 +195,9 @@ static LRESULT CALLBACK panel_proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         if (p->restore)
             place(h, L"BUTTON", T(L"Open restored file", L"فتح الملف المستعاد"), WS_TABSTOP,
                   OPEN_COPY, 371, 168, 195, 34);
+        native_field_direction(GetDlgItem(h, SOURCE), 1, ar);
+        native_field_direction(GetDlgItem(h, DEST), 1, ar);
+        native_button(GetDlgItem(h, COPY), BTN_PRIMARY, ICON_NONE, 0);
         EnableWindow(GetDlgItem(h, OPEN_COPY), FALSE);
         place(h, L"STATIC", L"", 0, RESULT, 18, 222, 548, 51);
         place(h, L"STATIC", L"", SS_PATHELLIPSIS | SS_NOPREFIX, RESULT_PATH, 18, 280, 548, 26);

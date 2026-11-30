@@ -1,7 +1,7 @@
 string(RANDOM LENGTH 12 ALPHABET 0123456789abcdef suffix)
 set(tmp "${CMAKE_CURRENT_BINARY_DIR}/test-${suffix}")
 file(MAKE_DIRECTORY "${tmp}")
-if(kind STREQUAL "store")
+if(kind STREQUAL "store" OR kind STREQUAL "dashboard")
  set(args "${tmp}/company.db")
 elseif(kind STREQUAL "order")
  set(args "${tmp}/company.db" "${tmp}/order.json")

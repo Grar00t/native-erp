@@ -2,6 +2,7 @@
 #include "win.h"
 #include "recovery.h"
 #include "orderwin.h"
+#include "dashboard.h"
 #include <shlobj.h>
 #include <shellapi.h>
 #include <stdio.h>
@@ -21,12 +22,30 @@ HFONT ui_font;
 static Store db;
 static wchar_t database[MAX_PATH];
 static int selected_file;
+enum { PAGE_OVERVIEW, PAGE_REGISTER, PAGE_POST };
+enum { NAV_HOME = 70, NAV_REGISTER, NAV_POST, NAV_COLLAPSE, CREATE_FIRST };
+static const struct {
+    int id;
+    NativeIcon icon;
+    const wchar_t *name[2];
+} navigation[] = {{NAV_HOME, ICON_HOME, {L"Dashboard", L"لوحة المعلومات"}},
+                  {NAV_REGISTER, ICON_REGISTER, {L"Register", L"سجل الشركة"}},
+                  {NAV_POST, ICON_POST, {L"Transactions", L"المعاملات"}},
+                  {63, ICON_ORDER, {L"Order reconciliation", L"تسوية أوامر الشراء"}},
+                  {30, ICON_PDF, {L"PDF workspace", L"مستندات PDF"}},
+                  {33, ICON_IMAGE, {L"Process image", L"معالجة الصور"}},
+                  {61, ICON_RESTORE, {L"Restore workspace", L"استعادة مساحة العمل"}},
+                  {31, ICON_SUPPORT, {L"Quick Assist", L"المساعدة السريعة"}}};
+enum { NAV_ITEMS = sizeof navigation / sizeof navigation[0] };
 static HWND root, company, search, scope, table, action, labels[5], inputs[4], submit, status, head,
-    tools[3];
+    connection, language, rail[NAV_ITEMS], collapse, section, subtitle, list_title, create_first,
+    tips;
+static RECT list_card, form_card;
+static Dashboard dashboard;
 static char *current;
-static HFONT title_font;
-static HBRUSH header_brush, panel_brush, window_brush;
+static int page, collapsed, rail_width, rebuilding, refreshing_workspace;
 static void layout(void);
+static void set_page(int next);
 static const wchar_t *operations[][2] = {{L"Create company", L"إنشاء شركة"},
                                          {L"Register contract", L"تسجيل عقد"},
                                          {L"Activate contract", L"تفعيل عقد"},
@@ -97,6 +116,17 @@ HWND control(HWND h, const wchar_t *cls, const wchar_t *label, DWORD style, int 
     HWND c = CreateWindowExW(ex, cls, label, WS_CHILD | WS_VISIBLE | style, 0, 0, 1, 1, h,
                              (HMENU)(INT_PTR)id, instance, NULL);
     SendMessageW(c, WM_SETFONT, (WPARAM)ui_font, TRUE);
+    if (c && !wcscmp(cls, L"BUTTON") &&
+        ((style & BS_TYPEMASK) == BS_PUSHBUTTON || (style & BS_TYPEMASK) == BS_DEFPUSHBUTTON))
+        native_button(c, (style & BS_TYPEMASK) == BS_DEFPUSHBUTTON ? BTN_PRIMARY : BTN_PLAIN,
+                      ICON_NONE, 0);
+    if (c && !wcscmp(cls, L"EDIT") && (style & ES_NUMBER))
+        native_field_direction(c, 1, ar);
+    if (c && !wcscmp(cls, WC_LISTVIEWW)) {
+        ListView_SetBkColor(c, native_color(NATIVE_CARD));
+        ListView_SetTextColor(c, native_color(NATIVE_INK));
+        ListView_SetTextBkColor(c, native_color(NATIVE_CARD));
+    }
     return c;
 }
 void notice(HWND h, const wchar_t *s) {
@@ -144,8 +174,8 @@ static void form_update(void) {
     for (int i = 0; i < 4; i++) {
         const wchar_t *name = form[op][i][ar];
         SetWindowTextW(labels[i], name ? name : L"");
-        ShowWindow(labels[i], name ? SW_SHOW : SW_HIDE);
-        ShowWindow(inputs[i], name ? SW_SHOW : SW_HIDE);
+        int identifier = i == 0 || i >= 2 || (i == 1 && (op == RECEIVE || op == INVOICE));
+        native_field_direction(inputs[i], identifier, ar);
     }
     SetWindowTextW(submit, operations[op][ar]);
     if (status)
@@ -207,14 +237,14 @@ static const wchar_t *translated(const char *s) {
     return NULL;
 }
 static int grid_row(void *ctx, int n, const char **v) {
-    int *count = ctx;
+    int64_t *count = ctx;
     if ((*count)++ >= 500)
         return 1;
     int kind = atoi(v[0]);
     LVITEMW row = {0};
     row.mask = LVIF_TEXT | LVIF_PARAM;
     row.lParam = kind;
-    row.iItem = *count - 1;
+    row.iItem = (int)*count - 1;
     row.pszText = (wchar_t *)scopes[kind][ar];
     int k = ListView_InsertItem(table, &row);
     for (int i = 1; i < n; i++) {
@@ -227,16 +257,32 @@ static int grid_row(void *ctx, int n, const char **v) {
     }
     return 1;
 }
+/* SQLite advances data_version on this connection when another connection commits.
+   Returning from a modal window must preserve the selected row in an unchanged register. */
+static int workspace_changed(void) {
+    static sqlite3_int64 last_version = -1;
+    sqlite3_stmt *statement = NULL;
+    int changed = 1;
+    if (sqlite3_prepare_v2(db.db, "PRAGMA data_version", -1, &statement, NULL) == SQLITE_OK &&
+        sqlite3_step(statement) == SQLITE_ROW) {
+        sqlite3_int64 version = sqlite3_column_int64(statement, 0);
+        changed = version != last_version;
+        last_version = version;
+    }
+    sqlite3_finalize(statement);
+    return changed;
+}
 static void refresh(void) {
     SendMessageW(table, WM_SETREDRAW, FALSE, 0);
     ListView_DeleteAllItems(table);
-    int n = 0;
+    int64_t n = 0;
     char *q = field(search);
     int ok = 1;
     if (current && q)
         ok = store_search(&db, current, (enum Scope)SendMessageW(scope, CB_GETCURSEL, 0, 0), q,
                           grid_row, &n);
     free(q);
+    dashboard_register_height(table);
     SendMessageW(table, WM_SETREDRAW, TRUE, 0);
     InvalidateRect(table, NULL, TRUE);
     if (!ok) {
@@ -245,12 +291,10 @@ static void refresh(void) {
     }
     wchar_t text[240];
     swprintf(text, 240,
-             T(L"%d of %d records   ·   ¹ SAR halalas; unit price on orders and invoices",
-               L"%d من %d سجل   ·   ¹ المبالغ بالهللات، وسعر الوحدة للأوامر والفواتير"),
-             n > 500 ? 500 : n, n);
-    SetWindowTextW(
-        status,
-        current ? text : T(L"Create your first company to start.", L"أنشئ شركتك الأولى للبدء."));
+             T(L"%lld of %lld records   ·   ¹ SAR halalas; unit price on orders and invoices",
+               L"%lld من %lld سجل   ·   ¹ المبالغ بالهللات، وسعر الوحدة للأوامر والفواتير"),
+             (long long)(n > 500 ? 500 : n), (long long)n);
+    SetWindowTextW(status, current ? text : T(L"0 of 0 records", L"0 من 0 سجل"));
 }
 static void posting_error(int op, const char *order_ref) {
     int receipt_limit = op == RECEIVE && strstr(db.error, "RECEIPT_LIMIT");
@@ -304,6 +348,8 @@ static void save(void) {
             SendMessageW(action, CB_SETCURSEL, CONTRACT, 0);
             form_update();
         }
+        dashboard_update(&dashboard, &db, current);
+        layout();
         refresh();
     } else
         posting_error(op, v[1]);
@@ -331,6 +377,7 @@ int prepare_order_document(HWND review, enum Operation op, const OrderStatement 
     wchar_t qty[32], price[32] = L"";
     swprintf(qty, 32, L"%lld", (long long)quantity);
     if (op == INVOICE) swprintf(price, 32, L"%lld", (long long)order->unit_price);
+    set_page(PAGE_POST);
     SendMessageW(action, CB_SETCURSEL, op, 0);
     form_update();
     SetWindowTextW(inputs[0], L"");
@@ -359,38 +406,107 @@ static void review_order(HWND h, int index, int selection_only) {
     }
     if (!selection_only || ref[0]) order_window(h, &db, current, ref);
 }
-static void place(HWND c, int x, int y, int w, int h) {
-    MoveWindow(c, x, y, w, h, TRUE);
+static void visible(HWND h, int show) {
+    ShowWindow(h, show ? SW_SHOWNA : SW_HIDE);
 }
 static void layout(void) {
+    if (!status)
+        return;
     RECT r;
     GetClientRect(root, &r);
-    int w = r.right, h = r.bottom, side = w / 3;
-    if (side > 360)
-        side = 360;
-    int mainw = w - side - 52, x = mainw + 34;
-    place(head, 18, 14, 170, 28);
-    place(company, 196, 12, w - 540, 320);
-    for (int i = 0; i < 3; i++)
-        place(tools[i], w - 330 + i * 104, 10, 100, 30);
-    place(search, 18, 61, mainw - 180, 31);
-    place(scope, mainw - 153, 61, 171, 290);
-    place(table, 18, 107, mainw, h - 167);
-    place(status, 18, h - 45, w - 36, 32);
-    place(labels[4], x, 60, side, 24);
-    place(action, x, 88, side, 290);
-    int y = 139, op = op_index();
-    for (int i = 0; i < 4; i++) {
-        if (!form[op][i][ar])
-            continue;
-        place(labels[i], x, y, side, 22);
-        place(inputs[i], x, y + 24, side, 31);
-        y += 72;
+    int w = r.right, height = r.bottom, gap = NATIVE_GUTTER;
+    if (w < 1 || height < 1)
+        return;
+    rail_width = collapsed ? NATIVE_RAIL_COLLAPSED_W : NATIVE_RAIL_W;
+    int x = rail_width + gap, width = w - x - gap, y = NATIVE_TOPBAR_H + gap;
+    native_place(head, gap, 0, 148, NATIVE_TOPBAR_H);
+    int search_x = rail_width > 180 ? rail_width + gap : 164;
+    int search_width = w - search_x - 300;
+    if (search_width > 480)
+        search_width = 480;
+    native_place(search, search_x, 12, search_width, 32);
+    native_place(connection, w - 268, 12, 144, 32);
+    native_place(language, w - 112, 12, 96, 32);
+    for (int i = 0; i < NAV_ITEMS; ++i) {
+        native_place(rail[i], 8, NATIVE_TOPBAR_H + 12 + i * (NATIVE_RAIL_ITEM_H + 4),
+                     rail_width - 16, NATIVE_RAIL_ITEM_H);
+        native_button(rail[i], i == page ? BTN_ACTIVE : BTN_RAIL, navigation[i].icon, collapsed);
     }
-    place(submit, x, y + 6, side, 35);
-    int shares[] = {17, 18, 24, 17, 9, 15};
-    for (int i = 0; i < 6; i++)
-        ListView_SetColumnWidth(table, i, (mainw - 20) * shares[i] / 100);
+    native_place(collapse, 8, height - NATIVE_RAIL_ITEM_H - 8, rail_width - 16, NATIVE_RAIL_ITEM_H);
+    native_button(collapse, BTN_RAIL, collapsed ? ICON_EXPAND : ICON_COLLAPSE, collapsed);
+    int picker = width >= 760 ? 232 : 176;
+    native_place(company, w - gap - picker, y, picker, 280);
+    native_place(section, x, y, width - picker - gap, 28);
+    native_place(subtitle, x, y + 28, width - picker - gap, 20);
+    int top = y + 60, bottom = height - 48;
+    int overview = page == PAGE_OVERVIEW, posting = page == PAGE_POST;
+    RECT kpi_row = {x, top, x + width, top};
+    RECT chart = {0};
+    if (overview) {
+        int chart_width = width / 3 / 4 * 4;
+        if (chart_width > 336)
+            chart_width = 336;
+        chart.right = w - gap;
+        chart.left = chart.right - chart_width;
+        chart.bottom = bottom;
+    }
+    int after_kpis = dashboard_layout(&dashboard, overview, kpi_row, &chart);
+    if (overview) {
+        top += after_kpis + 8;
+    }
+    int side = posting ? (width >= 800 ? 300 : 236) : 0;
+    list_card = (RECT){x, top,
+                       overview  ? chart.left - gap
+                       : posting ? w - gap - side - gap
+                                 : w - gap,
+                       bottom};
+    native_place(list_title, x + gap, top + 12, list_card.right - x - 176, 32);
+    int filter_w = list_card.right - x > 444 ? 152 : 112;
+    native_place(scope, list_card.right - gap - filter_w, top + 12, filter_w, 256);
+    int empty = dashboard.available && dashboard.counts.workspace[DASH_COMPANIES] == 0;
+    visible(create_first, overview && empty);
+    if (overview && empty) {
+        native_place(create_first, x + gap, top + 52, 184, 36);
+    }
+    int table_y = top + (overview && empty ? 100 : 52);
+    native_place(table, x + gap, table_y, list_card.right - x - gap * 2, bottom - table_y - gap);
+    const int shares[] = {17, 18, 24, 17, 9, 15};
+    int table_width = list_card.right - x - gap * 2 - GetSystemMetrics(SM_CXVSCROLL) - 4;
+    for (int i = 0; i < 6; ++i)
+        ListView_SetColumnWidth(table, i, table_width * shares[i] / 100);
+    native_place(status, x, height - 40, width, 32);
+    form_card = (RECT){w - gap - side, top, w - gap, bottom};
+    visible(action, posting);
+    visible(labels[4], posting);
+    visible(submit, posting);
+    int fx = form_card.left + gap, fw = side - 2 * gap;
+    if (posting) {
+        native_place(labels[4], fx, top + 12, fw, 24);
+        native_place(action, fx, top + 40, fw, 260);
+    }
+    int field_y = top + 76, op = op_index();
+    for (int i = 0; i < 4; ++i) {
+        int show = posting && form[op][i][ar];
+        visible(labels[i], show);
+        visible(inputs[i], show);
+        if (!show)
+            continue;
+        native_place(labels[i], fx, field_y, fw, 20);
+        native_place(inputs[i], fx, field_y + 20, fw, 32);
+        field_y += 60;
+    }
+    if (posting)
+        native_place(submit, fx, field_y + 4, fw, 36);
+    InvalidateRect(root, NULL, FALSE);
+}
+static void set_page(int next) {
+    page = next;
+    SetWindowTextW(section, navigation[page].name[ar]);
+    SetWindowTextW(subtitle, page == PAGE_OVERVIEW ? T(L"Workspace totals", L"إجماليات مساحة العمل")
+                                                   : T(L"Selected company", L"الشركة المحددة"));
+    if (page == PAGE_OVERVIEW)
+        dashboard_update(&dashboard, &db, current);
+    layout();
 }
 static void support(HWND owner) {
     wchar_t explorer[MAX_PATH];
@@ -405,15 +521,43 @@ static void support(HWND owner) {
         notice(owner,
                T(L"Windows could not open Quick Assist.", L"تعذر فتح المساعدة السريعة في ويندوز."));
 }
+static void add_tip(HWND owner, HWND item, const wchar_t *label) {
+    TOOLINFOW tip = {0};
+    tip.cbSize = sizeof tip;
+    tip.hwnd = owner;
+    tip.uFlags = TTF_IDISHWND | TTF_SUBCLASS;
+    tip.uId = (UINT_PTR)item;
+    tip.lpszText = (wchar_t *)label;
+    SendMessageW(tips, TTM_ADDTOOLW, 0, (LPARAM)&tip);
+}
 static void create_controls(HWND h) {
     status = NULL;
     root = h;
     head = control(h, L"STATIC", L"Native ERP", SS_CENTERIMAGE, 0);
-    SendMessageW(head, WM_SETFONT, (WPARAM)title_font, TRUE);
+    SendMessageW(head, WM_SETFONT, (WPARAM)native_font(FONT_TITLE), TRUE);
     company = control(h, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, 11);
-    tools[0] = control(h, L"BUTTON", L"PDF", WS_TABSTOP, 30);
-    tools[1] = control(h, L"BUTTON", T(L"Support", L"دعم عن بعد"), WS_TABSTOP, 31);
-    tools[2] = control(h, L"BUTTON", T(L"العربية", L"English"), WS_TABSTOP, 32);
+    connection =
+        control(h, L"STATIC", T(L"Local workspace", L"مساحة عمل محلية"), SS_CENTERIMAGE, 0);
+    language = control(h, L"BUTTON", T(L"العربية", L"English"), WS_TABSTOP, 32);
+    native_button(language, BTN_CHROME, ICON_NONE, 0);
+    tips = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, NULL, WS_POPUP | TTS_ALWAYSTIP,
+                           CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, h, NULL,
+                           instance, NULL);
+    for (int i = 0; i < NAV_ITEMS; ++i) {
+        rail[i] = control(h, L"BUTTON", navigation[i].name[ar], WS_TABSTOP, navigation[i].id);
+        add_tip(h, rail[i], navigation[i].name[ar]);
+    }
+    collapse =
+        control(h, L"BUTTON", T(L"Collapse navigation", L"طي القائمة"), WS_TABSTOP, NAV_COLLAPSE);
+    add_tip(h, collapse, T(L"Toggle navigation width", L"تبديل عرض القائمة"));
+    section = control(h, L"STATIC", L"", SS_CENTERIMAGE, 0);
+    SendMessageW(section, WM_SETFONT, (WPARAM)native_font(FONT_TITLE), FALSE);
+    subtitle = control(h, L"STATIC", L"", SS_CENTERIMAGE, 0);
+    dashboard_create(&dashboard, h);
+    list_title = control(h, L"STATIC", T(L"Company register", L"سجل الشركة"), SS_CENTERIMAGE, 0);
+    SendMessageW(list_title, WM_SETFONT, (WPARAM)native_font(FONT_SECTION), FALSE);
+    create_first =
+        control(h, L"BUTTON", operations[COMPANY][ar], WS_TABSTOP | BS_DEFPUSHBUTTON, CREATE_FIRST);
     search = control(h, L"EDIT", L"", ES_AUTOHSCROLL | WS_TABSTOP, 12);
     SendMessageW(search, EM_SETCUEBANNER, TRUE,
                  (LPARAM)T(L"Search records  (Ctrl+K)", L"البحث في السجلات  (Ctrl+K)"));
@@ -442,10 +586,15 @@ static void create_controls(HWND h) {
         SendMessageW(inputs[i], EM_SETLIMITTEXT, 512, 0);
     }
     submit = control(h, L"BUTTON", L"", WS_TABSTOP | BS_DEFPUSHBUTTON, 20);
-    status = control(h, L"STATIC", L"", 0, 0);
+    status = control(h, L"STATIC", L"", SS_CENTERIMAGE, 21);
+    dashboard_register_height(table);
+    (void)workspace_changed();
     companies();
     SendMessageW(action, CB_SETCURSEL, current ? CONTRACT : COMPANY, 0);
     form_update();
+    set_page(page);
+    if (page != PAGE_OVERVIEW)
+        dashboard_update(&dashboard, &db, current);
     refresh();
 }
 static HMENU menu_bar(void) {
@@ -468,8 +617,19 @@ static HMENU menu_bar(void) {
     AppendMenuW(bar, MF_POPUP, (UINT_PTR)help, T(L"Support", L"الدعم"));
     return bar;
 }
-static int rebuilding;
 static HWND new_root(int show);
+static void paint_shell(HWND h, HDC dc) {
+    RECT r;
+    GetClientRect(h, &r);
+    NativeBuffer b = native_buffer(dc, r);
+    native_fill(b.dc, r, NATIVE_CANVAS);
+    native_fill(b.dc, (RECT){0, 0, r.right, NATIVE_TOPBAR_H}, NATIVE_CHROME);
+    native_fill(b.dc, (RECT){0, NATIVE_TOPBAR_H, rail_width, r.bottom}, NATIVE_CHROME);
+    native_card(b.dc, list_card, NATIVE_CARD);
+    if (page == PAGE_POST)
+        native_card(b.dc, form_card, NATIVE_CARD);
+    native_present(&b);
+}
 static LRESULT CALLBACK window_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
     case WM_CREATE:
@@ -479,42 +639,56 @@ static LRESULT CALLBACK window_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         layout();
         InvalidateRect(h, NULL, TRUE);
         return 0;
-    case WM_ERASEBKGND: {
-        RECT frame;
-        GetClientRect(h, &frame);
-        HDC dc = (HDC)w;
-        FillRect(dc, &frame, window_brush);
-        int side = frame.right / 3;
-        if (side > 360)
-            side = 360;
-        RECT pane = {frame.right - side - 29, 48, frame.right, frame.bottom - 51};
-        FillRect(dc, &pane, panel_brush);
-        RECT top = {0, 0, frame.right, 48};
-        FillRect(dc, &top, header_brush);
+    case WM_ERASEBKGND:
         return 1;
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        HDC dc = BeginPaint(h, &ps);
+        paint_shell(h, dc);
+        EndPaint(h, &ps);
+        return 0;
     }
+    case WM_PRINTCLIENT:
+        paint_shell(h, (HDC)w);
+        return 0;
+    case WM_DRAWITEM:
+        if (dashboard_draw(&dashboard, (DRAWITEMSTRUCT *)l) ||
+            native_draw_button((DRAWITEMSTRUCT *)l, ar))
+            return TRUE;
+        break;
     case WM_CTLCOLORSTATIC: {
         HWND item = (HWND)l;
-        HDC dc = (HDC)w;
-        SetBkMode(dc, TRANSPARENT);
-        HBRUSH brush = window_brush;
-        COLORREF color = RGB(28, 49, 64);
-        if (item == head) {
-            brush = header_brush;
-            color = RGB(255, 255, 255);
-        }
-        for (int i = 0; i < 5; i++)
+        if (item == head || item == connection)
+            return (LRESULT)native_surface((HDC)w, NATIVE_CHROME, NATIVE_CHROME_TEXT);
+        if (item == list_title || item == labels[4])
+            return (LRESULT)native_surface((HDC)w, NATIVE_CARD, NATIVE_INK);
+        for (int i = 0; i < 4; ++i)
             if (item == labels[i])
-                brush = panel_brush;
-        SetTextColor(dc, color);
-        return (LRESULT)brush;
+                return (LRESULT)native_surface((HDC)w, NATIVE_CARD, NATIVE_INK2);
+        return (LRESULT)native_surface((HDC)w, NATIVE_CANVAS,
+                                       item == section ? NATIVE_INK : NATIVE_INK2);
     }
-
+    case WM_CTLCOLOREDIT:
+    case WM_CTLCOLORLISTBOX:
+        return (LRESULT)native_surface((HDC)w, NATIVE_CARD, NATIVE_INK);
+    case WM_ACTIVATE:
+        if (LOWORD(w) != WA_INACTIVE && status && !rebuilding && !refreshing_workspace &&
+            workspace_changed()) {
+            refreshing_workspace = 1;
+            companies();
+            dashboard_update(&dashboard, &db, current);
+            refresh();
+            layout();
+            refreshing_workspace = 0;
+        }
+        break;
     case WM_GETMINMAXINFO:
-        ((MINMAXINFO *)l)->ptMinTrackSize = (POINT){830, 580};
+        ((MINMAXINFO *)l)->ptMinTrackSize = (POINT){896, 624};
         return 0;
     case WM_NOTIFY: {
         NMHDR *event = (NMHDR *)l;
+        if (event->hwndFrom == table && event->code == NM_CUSTOMDRAW)
+            return dashboard_register_draw(table, (NMLVCUSTOMDRAW *)l);
         if (event->hwndFrom == table && event->code == NM_DBLCLK) {
             int clicked = ((NMITEMACTIVATE *)l)->iItem;
             if (clicked >= 0) review_order(h, clicked, 1);
@@ -532,11 +706,29 @@ static LRESULT CALLBACK window_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     case WM_COMMAND: {
         int id = LOWORD(w), ev = HIWORD(w);
+        if (id >= NAV_HOME && id <= NAV_POST) {
+            set_page(id - NAV_HOME);
+            refresh();
+        }
+        if (id == NAV_COLLAPSE) {
+            collapsed = !collapsed;
+            SetWindowTextW(collapse, collapsed ? T(L"Expand navigation", L"توسيع القائمة")
+                                               : T(L"Collapse navigation", L"طي القائمة"));
+            layout();
+        }
+        if (id == CREATE_FIRST) {
+            SendMessageW(action, CB_SETCURSEL, COMPANY, 0);
+            set_page(PAGE_POST);
+            form_update();
+            SetFocus(inputs[0]);
+        }
         if (id == 12 && ev == EN_CHANGE)
             SetTimer(h, 1, 150, NULL);
         if (id == 11 && ev == CBN_SELCHANGE) {
             select_company();
+            dashboard_update(&dashboard, &db, current);
             refresh();
+            layout();
         }
         if (id == 13 && ev == CBN_SELCHANGE)
             refresh();
@@ -588,6 +780,7 @@ static LRESULT CALLBACK window_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         DestroyWindow(h);
         return 0;
     case WM_DESTROY:
+        RemovePropW(h, L"NativeERP.FirstPaintQpc");
         if (!rebuilding) {
             clear_companies();
             PostQuitMessage(0);
@@ -598,11 +791,21 @@ static LRESULT CALLBACK window_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
 }
 static wchar_t ini_path[MAX_PATH];
 static HWND new_root(int show) {
+    SetProcessDefaultLayout(ar ? LAYOUT_RTL : 0);
+    RECT work;
+    int width = 1280, height = 800;
+    if (SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0)) {
+        if (width > work.right - work.left)
+            width = work.right - work.left;
+        if (height > work.bottom - work.top)
+            height = work.bottom - work.top;
+    }
     HWND h = CreateWindowExW(ar ? WS_EX_LAYOUTRTL : 0, L"NativeERP.Main",
                              T(L"Native ERP · Company records", L"Native ERP · سجلات الشركات"),
                              WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT,
-                             1180, 710, NULL, menu_bar(), instance, NULL);
+                             width, height, NULL, menu_bar(), instance, NULL);
     if (h) {
+        native_caption(h);
         if (selected_file) {
             wchar_t title[MAX_PATH + 48];
             swprintf(title, MAX_PATH + 48, T(L"Native ERP · Company records · %ls",
@@ -611,6 +814,14 @@ static HWND new_root(int show) {
         }
         ShowWindow(h, show);
         UpdateWindow(h);
+        /* Opt-in acceptance timestamp. QPC has the same time base in the harness process. */
+        if (GetEnvironmentVariableW(L"NATIVE_ERP_MEASURE_PAINT", NULL, 0) && IsWindowVisible(h)) {
+            LARGE_INTEGER stamp;
+            RedrawWindow(h, NULL, NULL, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+            GdiFlush();
+            if (QueryPerformanceCounter(&stamp))
+                SetPropW(h, L"NativeERP.FirstPaintQpc", (HANDLE)(INT_PTR)stamp.QuadPart);
+        }
     }
     return h;
 }
@@ -666,20 +877,17 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE old, PWSTR command, int show) {
         }
     }
     FPDF_InitLibrary();
-    ui_font = CreateFontW(-17, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0,
-                          CLEARTYPE_QUALITY, 0, L"Segoe UI");
-    title_font = CreateFontW(-22, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0,
-                             CLEARTYPE_QUALITY, 0, L"Segoe UI");
-    header_brush = CreateSolidBrush(RGB(24, 52, 68));
-    panel_brush = CreateSolidBrush(RGB(239, 244, 246));
-    window_brush = CreateSolidBrush(RGB(255, 255, 255));
+    SetProcessDefaultLayout(ar ? LAYOUT_RTL : 0);
+    if (!native_theme_init())
+        return 1;
+    ui_font = native_font(FONT_BODY);
     WNDCLASSW wc = {0};
     wc.lpfnWndProc = window_proc;
     wc.hInstance = hi;
     wc.lpszClassName = L"NativeERP.Main";
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
     wc.hIcon = LoadIcon(NULL, IDI_APPLICATION);
-    wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
+    wc.hbrBackground = NULL;
     RegisterClassW(&wc);
     if (recover) {
         if (!recovery_window(NULL, NULL, startup_error)) return 1;
@@ -705,11 +913,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE old, PWSTR command, int show) {
     if (ini_path[0] && !recover)
         WritePrivateProfileStringW(L"UI", L"language", ar ? L"ar" : L"en", ini_path);
     free(current);
-    DeleteObject(ui_font);
-    DeleteObject(title_font);
-    DeleteObject(header_brush);
-    DeleteObject(panel_brush);
-    DeleteObject(window_brush);
+    native_theme_close();
     FPDF_DestroyLibrary();
     store_close(&db);
     CoUninitialize();

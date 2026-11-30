@@ -4,6 +4,7 @@
 #include <commctrl.h>
 #include <commdlg.h>
 #include <stdint.h>
+#include "theme.h"
 extern int ar;
 extern HFONT ui_font;
 extern HINSTANCE instance;

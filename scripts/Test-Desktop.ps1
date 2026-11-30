@@ -62,6 +62,7 @@ public static class ErpUi {
    var b=new StringBuilder(150);GetClassName(h,b,150);if(b.ToString()!=cls || !IsWindowVisible(h))return true;found=h;return false;},IntPtr.Zero);
   return found;
  }
+ [DllImport("user32.dll",EntryPoint="GetPropW",CharSet=CharSet.Unicode)] public static extern IntPtr GetProp(IntPtr window,string name);
  public struct Rect {public int Left,Top,Right,Bottom;}
 }
 '@
@@ -88,6 +89,16 @@ function ControlText($h,$id){
     $buffer=New-Object Text.StringBuilder 1024
     $null=[ErpUi]::ReadText((Item $h $id),13,[IntPtr]1024,$buffer)
     $buffer.ToString()
+}
+function WindowRect($window) {
+    $rect = New-Object ErpUi+Rect
+    if (![ErpUi]::GetWindowRect($window,[ref]$rect)) { throw 'GetWindowRect failed' }
+    return $rect
+}
+function CheckRail($main,[bool]$rtl) {
+    $nav = WindowRect (Item $main 70)
+    $body = WindowRect (Item $main 14)
+    Check $(if ($rtl) { $nav.Left -ge $body.Right } else { $nav.Right -le $body.Left }) 'navigation on language side'
 }
 function AwaitResult($panel,[string]$prefix){
     $clock=[Diagnostics.Stopwatch]::StartNew()
@@ -184,11 +195,30 @@ if($Evidence){$null=New-Item -ItemType Directory -Force $Evidence}
 $testDir=Join-Path ([IO.Path]::GetTempPath()) ('nativeerp-ui-'+[Guid]::NewGuid())
 $null=New-Item -ItemType Directory $testDir
 $oldWorkspace=$env:NATIVE_ERP_WORKSPACE
+$oldPaint=$env:NATIVE_ERP_MEASURE_PAINT
 try{
     $env:NATIVE_ERP_WORKSPACE=$testDir
+    $env:NATIVE_ERP_MEASURE_PAINT='1'
+    $startTicks=[Diagnostics.Stopwatch]::GetTimestamp()
     $proc=Start-Process -FilePath $Exe -PassThru
     $h=AppWindow 'NativeERP.Main'
+    $timeout=[Diagnostics.Stopwatch]::StartNew()
+    do {
+        $paintTicks=[ErpUi]::GetProp($h,'NativeERP.FirstPaintQpc').ToInt64()
+        if ($paintTicks -eq 0) { Start-Sleep -Milliseconds 10 }
+    } while ($paintTicks -eq 0 -and $timeout.Elapsed.TotalSeconds -lt 10)
+    Check ($paintTicks -gt $startTicks) 'first visible client paint timestamp'
+    $coldMs=1000.0*($paintTicks-$startTicks)/[Diagnostics.Stopwatch]::Frequency
+    $env:NATIVE_ERP_MEASURE_PAINT=$oldPaint
     Check ((State $h) -eq 0) 'empty start'
+    CheckRail $h $true
+    foreach ($id in 400..406) { Check ((ControlText $h $id) -match ' 0$') "workspace KPI $id starts at zero" }
+    Check ([ErpUi]::IsWindowVisible((Item $h 74))) 'visible create-company action'
+    $expanded=WindowRect (Item $h 70)
+    Cmd $h 73
+    $narrow=WindowRect (Item $h 70)
+    Check (($expanded.Right-$expanded.Left) -gt ($narrow.Right-$narrow.Left)) 'navigation collapses'
+    Cmd $h 73
     Capture $h 'desktop-ar.png'
     Cmd $h 61
     $panel=AppWindow 'NativeERP.Recovery'
@@ -200,7 +230,10 @@ try{
     $caption=New-Object Text.StringBuilder 130
     $null=[ErpUi]::GetWindowText($h,$caption,130)
     Check ($caption.ToString().Contains('Company records')) 'English layout'
+    CheckRail $h $false
     Capture $h 'desktop-en.png'
+    Cmd $h 74
+    Check ([ErpUi]::IsWindowVisible((Item $h 40))) 'create-company action opens posting form'
     Fill $h 40 'UI-TEST'
     Fill $h 41 'Acceptance workspace'
     Cmd $h 20
@@ -210,6 +243,9 @@ try{
     Fill $h 43 '2500'
     Cmd $h 20
     Check ((State $h) -eq 1) 'contract visible'
+    Cmd $h 70
+    Check ((ControlText $h 400) -eq 'Companies 1' -and (ControlText $h 401) -eq 'Contracts 1' -and (ControlText $h 406) -eq 'Events 2') 'workspace counts reflect both postings'
+    Check (![ErpUi]::IsWindowVisible((Item $h 74))) 'first-company action closes after posting'
     if($CheckSupport){
         $existing=@(Get-Process -Name QuickAssist -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id)
         Cmd $h 31
@@ -226,6 +262,8 @@ try{
     Fill $h 12 'service'
     Start-Sleep -Milliseconds 450
     Check ((State $h) -eq 1) 'search includes'
+    $proc.Refresh()
+    $workingBytes=$proc.WorkingSet64
     if($CheckSupport){
         $supportWindow.Refresh()
         Check (!$supportWindow.HasExited -and $supportWindow.MainWindowHandle -ne 0 -and (State $h) -eq 1) 'ERP search while Quick Assist is open'
@@ -260,6 +298,14 @@ try{
     Transaction $h 6 'INV-2' 'PO-4' '2' '125'
     Cmd $h 20
     Check ((State $h) -eq 4) 'contract, order, receipt and invoice posted'
+    Cmd $h 70
+    Capture $h 'dashboard-populated-en.png'
+    Cmd $h 32
+    $h=AppWindow 'NativeERP.Main'
+    CheckRail $h $true
+    Capture $h 'dashboard-populated-ar.png'
+    Cmd $h 32
+    $h=AppWindow 'NativeERP.Main'
     $reportHash='80e20e5a8f05d99087fdecd69d204a42f698aa2584962bb26603e022d897efc2'
     $view=OpenOrder $h 'PO-4'
     $balance=@(310..314 | ForEach-Object {ControlText $view $_}) -join ','
@@ -290,12 +336,16 @@ try{
     $view=AppWindow 'NativeERP.Order'
     Check ((ControlText $view 301) -eq 'PO-4' -and (ControlText $view 305) -ceq $reportHash) 'selected receipt opens its owning purchase order'
     $null=Msg $view 16 0 0
+    Check ((Msg (Item $h 14) 4108 -1 2) -ge 0) 'closing reconciliation preserves the selected register row'
     $null=Msg (Item $h 13) 334 0 0
     Cmd $h (65536+13)
     Cmd $h 32
     $h=AppWindow 'NativeERP.Main'
     $view=OpenOrder $h 'PO-4'
     Check ((ControlText $view 302) -eq 'عرض الأمر' -and (ControlText $view 305) -ceq $reportHash) 'Arabic view produces the same digest'
+    foreach ($id in 301,305,310,311,312,313,314) {
+        Check (([ErpUi]::GetWindowLong((Item $view $id),-20) -band 0x402000) -eq 0) "Arabic reference, digest or quantity field $id reads LTR"
+    }
     Capture $view 'order-ar.png'
     $null=Msg $view 16 0 0
     Cmd $h 32
@@ -379,7 +429,15 @@ try{
     $null=Msg $view 16 0 0
     Check (CloseApp $h) 'restored workspace closed'
     Check (((Get-Sha256 $original) -eq $before) -and ((Get-Sha256 $backup) -eq $backupBefore) -and [IO.File]::ReadAllText($badFile) -eq 'damaged workspace') 'original, backup and damaged file preserved'
+    if ($Evidence) {
+        $metrics=[ordered]@{ cold_start_ms=[Math]::Round($coldMs,3); working_set_bytes=$workingBytes;
+            working_set_MiB=[Math]::Round($workingBytes/1MB,3);
+            start_method='QPC before Start-Process through first visible client+children paint and GdiFlush';
+            sample='New process and empty workspace; OS file cache uncontrolled; working set after a matching search' }
+        [IO.File]::WriteAllText((Join-Path $Evidence 'measurements.json'),($metrics | ConvertTo-Json))
+    }
 } finally {
+    $env:NATIVE_ERP_MEASURE_PAINT=$oldPaint
     if($proc -and !$proc.HasExited){$proc.Kill();$proc.WaitForExit()}
     $env:NATIVE_ERP_WORKSPACE=$oldWorkspace
     Remove-Item -LiteralPath $testDir -Recurse -Force

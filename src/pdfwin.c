@@ -16,7 +16,7 @@ typedef struct {
     int bw, bh;
 } Reader;
 static void position(HWND c, int x, int y, int w, int h) {
-    MoveWindow(c, x, y, w, h, TRUE);
+    native_place(c, x, y, w, h);
 }
 static int object_row(void *ctx, const PdfObject *o) {
     HWND list = ctx;
@@ -240,8 +240,13 @@ static void reader_layout(Reader *r) {
     render(r);
 }
 static LRESULT CALLBACK reader_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+    LRESULT paint;
+    if (native_panel_message(msg, wp, lp, ar, &paint))
+        return paint;
+
     Reader *r = (Reader *)GetWindowLongPtrW(h, GWLP_USERDATA);
     if (msg == WM_CREATE) {
+        native_caption(h);
         r = calloc(1, sizeof *r);
         if (!r)
             return -1;
@@ -281,6 +286,8 @@ static LRESULT CALLBACK reader_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         r->lr = control(h, L"STATIC",
                         T(L"Pages to export (e.g. 3,1-2)", L"صفحات التصدير (مثل 3,1-2)"), 0, 0);
         r->range = control(h, L"EDIT", L"", ES_AUTOHSCROLL | WS_TABSTOP, 25);
+        native_field_direction(r->range, 1, ar);
+        native_button(r->buttons[0], BTN_PRIMARY, ICON_NONE, 0);
         page_changed(r);
         return 0;
     }
@@ -297,7 +304,7 @@ static LRESULT CALLBACK reader_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         DRAWITEMSTRUCT *d = (DRAWITEMSTRUCT *)lp;
         if (d->CtlID != 22)
             break;
-        FillRect(d->hDC, &d->rcItem, GetSysColorBrush(COLOR_APPWORKSPACE));
+        native_fill(d->hDC, d->rcItem, NATIVE_LINE);
         if (r->bitmap) {
             BITMAPINFO bi = {0};
             bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
@@ -314,6 +321,18 @@ static LRESULT CALLBACK reader_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_NOTIFY: {
         NMHDR *n = (NMHDR *)lp;
+        if (n->idFrom == 23 && n->code == NM_CUSTOMDRAW) {
+            NMLVCUSTOMDRAW *d = (NMLVCUSTOMDRAW *)lp;
+            if (d->nmcd.dwDrawStage == CDDS_PREPAINT)
+                return CDRF_NOTIFYITEMDRAW;
+            if (d->nmcd.dwDrawStage == CDDS_ITEMPREPAINT)
+                return CDRF_NOTIFYSUBITEMDRAW;
+            if (d->nmcd.dwDrawStage == (CDDS_ITEMPREPAINT | CDDS_SUBITEM) && d->iSubItem != 1) {
+                wchar_t text[96];
+                ListView_GetItemText(r->list, (int)d->nmcd.dwItemSpec, d->iSubItem, text, 96);
+                return native_ltr_cell(r->list, d, text, DT_LEFT);
+            }
+        }
         if (n->idFrom == 23 && n->code == LVN_ITEMCHANGED) {
             int i = ListView_GetNextItem(r->list, -1, LVNI_SELECTED);
             if (i >= 0) {
