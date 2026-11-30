@@ -63,6 +63,35 @@ public static class ErpUi {
   return found;
  }
  [DllImport("user32.dll",EntryPoint="GetPropW",CharSet=CharSet.Unicode)] public static extern IntPtr GetProp(IntPtr window,string name);
+ [StructLayout(LayoutKind.Sequential)]
+ struct WindowInfo {
+  public uint size;
+  public Rect window, client;
+  public uint style, exStyle, status, borderX, borderY;
+  public ushort atom, version;
+ }
+ [DllImport("user32.dll",SetLastError=true)] static extern bool GetWindowInfo(IntPtr h,ref WindowInfo info);
+ [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+ [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h,IntPtr dc);
+ [DllImport("gdi32.dll")] static extern uint SetLayout(IntPtr dc,uint layout);
+ [DllImport("gdi32.dll",SetLastError=true)] static extern bool BitBlt(IntPtr dst,int x,int y,int w,int h,IntPtr src,int sx,int sy,uint rop);
+ public static Rect ClientBounds(IntPtr h) {
+  var info=new WindowInfo(); info.size=(uint)Marshal.SizeOf(typeof(WindowInfo));
+  if(!GetWindowInfo(h,ref info)) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+  return info.client;
+ }
+ public static void CopyClient(IntPtr window,IntPtr destination,int width,int height) {
+  IntPtr source=GetDC(window);
+  if(source==IntPtr.Zero) throw new InvalidOperationException("GetDC failed");
+  uint layout=SetLayout(source,0); // Physical left-to-right bitmap for either window style.
+  try {
+   if(layout==0xffffffff || !BitBlt(destination,0,0,width,height,source,0,0,0x40cc0020))
+    throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+  } finally {
+   if(layout!=0xffffffff) SetLayout(source,layout);
+   ReleaseDC(window,source);
+  }
+ }
  public struct Rect {public int Left,Top,Right,Bottom;}
 }
 '@
@@ -159,6 +188,59 @@ function CloseApp($window){
     if(![ErpUi]::Post($window,16,[IntPtr]::Zero,[IntPtr]::Zero)){throw 'Could not post WM_CLOSE'}
     return (AwaitExit $handle)
 }
+function Read-LayoutTokens([string]$source) {
+    $header=[IO.File]::ReadAllText((Join-Path $source 'src/theme.h'))
+    $tokens=@{}
+    foreach($name in 'RAIL_W','TOPBAR_H','GUTTER','RAIL_ITEM_H'){
+        $found=[regex]::Match($header,('\bX\(\s*'+$name+'\s*,\s*(\d+)\s*\)'))
+        if(!$found.Success){throw "Missing layout token $name"}
+        $tokens[$name]=[int]$found.Groups[1].Value
+    }
+    $unit=[regex]::Match($header,'\bNATIVE_UNIT\s*=\s*(\d+)')
+    if(!$unit.Success){throw 'Missing layout token NATIVE_UNIT'}
+    $tokens.UNIT=[int]$unit.Groups[1].Value
+    return $tokens
+}
+function Capture-DesktopClient($window,[bool]$rtl){
+    $direction=if($rtl){'ar'}else{'en'}
+    $box=[ErpUi]::ClientBounds($window)
+    $width=$box.Right-$box.Left
+    $height=$box.Bottom-$box.Top
+    $nav=WindowRect (Item $window 70)
+    $center=($nav.Left+$nav.Right)/2.0-$box.Left
+    $side=if($rtl){$center -gt $width/2.0}else{$center -lt $width/2.0}
+    $t=$receipt.layout_tokens
+    $samples=[ordered]@{
+        chrome=@($t.UNIT,$t.UNIT,'#0B1626')
+        canvas=@(($t.RAIL_W+$t.GUTTER+$t.UNIT),($t.TOPBAR_H+$t.GUTTER+$t.UNIT),'#F4F7FB')
+        pill=@(([int]($t.RAIL_W/2)),([int]($t.TOPBAR_H+$t.RAIL_ITEM_H/2)),'#1668DC')
+    }
+    $bitmap=[Drawing.Bitmap]::new($width,$height,[Drawing.Imaging.PixelFormat]::Format32bppRgb)
+    $graphics=[Drawing.Graphics]::FromImage($bitmap)
+    try{
+        $null=[ErpUi]::RedrawWindow($window,[IntPtr]::Zero,[IntPtr]::Zero,389)
+        $null=[ErpUi]::DwmFlush()
+        $dc=$graphics.GetHdc()
+        try{[ErpUi]::CopyClient($window,$dc,$width,$height)}finally{$graphics.ReleaseHdc($dc)}
+        $file="desktop-$direction.png"
+        if($Evidence){$bitmap.Save((Join-Path $Evidence $file),[Drawing.Imaging.ImageFormat]::Png)}
+        $pixels=[ordered]@{}
+        foreach($name in $samples.Keys){
+            $x,$y,$expected=$samples[$name]
+            if($rtl){$x=$width-1-$x}
+            $color=$bitmap.GetPixel($x,$y)
+            $actual='#{0:X2}{1:X2}{2:X2}' -f $color.R,$color.G,$color.B
+            $ok=$actual -ceq $expected
+            $pixels[$name]=[ordered]@{x=$x;y=$y;actual=$actual;expected=$expected;pass=$ok}
+            Write-Host "$direction $name ($x,$y) sampled=$actual expected=$expected pass=$ok"
+        }
+        Write-Host "$direction rail center=$center client midpoint=$($width/2.0) pass=$side"
+        $receipt.directions[$direction]=[ordered]@{
+            screenshot=$file;width=$width;height=$height;rtl=$rtl;rail_center_x=$center
+            rail_side_pass=$side;pixels=$pixels
+        }
+    }finally{$graphics.Dispose();$bitmap.Dispose()}
+}
 function Capture($h,$name){
     if(!$Evidence){return}
     [ErpUi+Rect]$rect=New-Object ErpUi+Rect
@@ -196,6 +278,17 @@ $testDir=Join-Path ([IO.Path]::GetTempPath()) ('nativeerp-ui-'+[Guid]::NewGuid()
 $null=New-Item -ItemType Directory $testDir
 $oldWorkspace=$env:NATIVE_ERP_WORKSPACE
 $oldPaint=$env:NATIVE_ERP_MEASURE_PAINT
+$source=if($env:NATIVE_ERP_ACCEPTANCE_SOURCE){$env:NATIVE_ERP_ACCEPTANCE_SOURCE}else{Split-Path -Parent $PSScriptRoot}
+$receipt=[ordered]@{
+    source_commit=(& git -C $source rev-parse HEAD)
+    harness_commit=(& git -C $PSScriptRoot rev-parse HEAD)
+    exe_sha256=(Get-Sha256 $Exe)
+    dll_sha256=(Get-Sha256 (Join-Path (Split-Path -Parent $Exe) 'pdfium.dll'))
+    status='failed';tolerance=0;capture='BitBlt client DC in physical LTR order'
+    layout_tokens=(Read-LayoutTokens $source);directions=[ordered]@{}
+    first_paint_ms=$null;start_qpc=$null;paint_qpc=$null;qpc_frequency=[Diagnostics.Stopwatch]::Frequency
+    working_set_bytes=$null;working_set_MiB=$null
+}
 try{
     $env:NATIVE_ERP_WORKSPACE=$testDir
     $env:NATIVE_ERP_MEASURE_PAINT='1'
@@ -209,6 +302,9 @@ try{
     } while ($paintTicks -eq 0 -and $timeout.Elapsed.TotalSeconds -lt 10)
     Check ($paintTicks -gt $startTicks) 'first visible client paint timestamp'
     $coldMs=1000.0*($paintTicks-$startTicks)/[Diagnostics.Stopwatch]::Frequency
+    $receipt.start_qpc=$startTicks
+    $receipt.paint_qpc=$paintTicks
+    $receipt.first_paint_ms=[Math]::Round($coldMs,3)
     $env:NATIVE_ERP_MEASURE_PAINT=$oldPaint
     Check ((State $h) -eq 0) 'empty start'
     CheckRail $h $true
@@ -219,7 +315,7 @@ try{
     $narrow=WindowRect (Item $h 70)
     Check (($expanded.Right-$expanded.Left) -gt ($narrow.Right-$narrow.Left)) 'navigation collapses'
     Cmd $h 73
-    Capture $h 'desktop-ar.png'
+    Capture-DesktopClient $h $true
     Cmd $h 61
     $panel=AppWindow 'NativeERP.Recovery'
     Capture $panel 'recovery-ar.png'
@@ -231,7 +327,7 @@ try{
     $null=[ErpUi]::GetWindowText($h,$caption,130)
     Check ($caption.ToString().Contains('Company records')) 'English layout'
     CheckRail $h $false
-    Capture $h 'desktop-en.png'
+    Capture-DesktopClient $h $false
     Cmd $h 74
     Check ([ErpUi]::IsWindowVisible((Item $h 40))) 'create-company action opens posting form'
     Fill $h 40 'UI-TEST'
@@ -264,6 +360,15 @@ try{
     Check ((State $h) -eq 1) 'search includes'
     $proc.Refresh()
     $workingBytes=$proc.WorkingSet64
+    $receipt.working_set_bytes=$workingBytes
+    $receipt.working_set_MiB=[Math]::Round($workingBytes/1MB,3)
+    foreach($dir in 'ar','en'){
+        $capture=$receipt.directions[$dir]
+        if(!$capture.rail_side_pass -or $capture.pixels.Count -ne 3 -or
+           @($capture.pixels.Values | Where-Object { !$_.pass }).Count){
+            throw "Desktop acceptance failed for $dir. See each sampled and expected RGB above."
+        }
+    }
     if($CheckSupport){
         $supportWindow.Refresh()
         Check (!$supportWindow.HasExited -and $supportWindow.MainWindowHandle -ne 0 -and (State $h) -eq 1) 'ERP search while Quick Assist is open'
@@ -438,7 +543,9 @@ try{
             sample='New process and empty workspace; OS file cache uncontrolled; working set after a matching search' }
         [IO.File]::WriteAllText((Join-Path $Evidence 'measurements.json'),($metrics | ConvertTo-Json))
     }
+    $receipt.status='passed'
 } finally {
+    if($Evidence){[IO.File]::WriteAllText((Join-Path $Evidence 'acceptance.json'),($receipt | ConvertTo-Json -Depth 8))}
     $env:NATIVE_ERP_MEASURE_PAINT=$oldPaint
     if($proc -and !$proc.HasExited){$proc.Kill();$proc.WaitForExit()}
     $env:NATIVE_ERP_WORKSPACE=$oldWorkspace
