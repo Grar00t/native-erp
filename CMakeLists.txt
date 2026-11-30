@@ -83,6 +83,7 @@ if(BUILD_TESTING)
    -Dprogram=$<TARGET_FILE:${kind}_test> -Dpython=${Python3_EXECUTABLE}
    -Dsource=${CMAKE_SOURCE_DIR} -P ${CMAKE_SOURCE_DIR}/tests/run-business.cmake)
  endforeach()
+ set_tests_properties(zatca_tlv_test PROPERTIES LABELS "MOCK")
 endif()
 
 # Keep documentation gates independently runnable from the product regression suite.
@@ -92,7 +93,7 @@ execute_process(COMMAND "${CMAKE_COMMAND}" -S "${CMAKE_SOURCE_DIR}/tests/docs" -
  "-DPRODUCT_BUILD=${CMAKE_BINARY_DIR}" "-DTEST_PYTHON=${Python3_EXECUTABLE}" "-DBIND_CLAIMS=${BUILD_TESTING}"
  COMMAND_ERROR_IS_FATAL ANY)
 add_custom_target(check-docs ALL
- COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${docs_build}" --output-on-failure --no-tests=error
+ COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${docs_build}" -C "$<CONFIG>" --output-on-failure --no-tests=error
  VERBATIM)
 add_dependencies(records check-docs)
 

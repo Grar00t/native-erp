@@ -10,5 +10,7 @@ if(kind STREQUAL "zatca_tlv")
  if(NOT verified STREQUAL "0")
   message(FATAL_ERROR "XML/JSON/CSV export verification failed (${verified}); inputs retained at ${tmp}")
  endif()
+ execute_process(COMMAND "${python}" "${source}/tests/mock-clearance.py" "${tmp}/invoice-1.xml"
+  COMMAND_ERROR_IS_FATAL ANY)
 endif()
 file(REMOVE_RECURSE "${tmp}")

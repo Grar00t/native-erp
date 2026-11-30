@@ -23,3 +23,6 @@
 | C019 | `docs/claims.md#documentation-claims` | `G2_bind` | BOUND |
 | C020 | `docs/evidence/erp-matrix.md#erp-capability-evidence` | `tests/docs/claims.py:88` | BOUND |
 | C021 | `docs/evidence/erp-matrix.md#capability-matrix` | `tests/docs/claims.py:88` | BOUND |
+| C022 | `docs/zatca-sandbox.md#fatoora-simulation-run` | `zatca_tlv_test` | BOUND |
+| C023 | `docs/zatca-sandbox.md#enroll-one-simulation-unit` | `src/zatca.c:422` | BOUND |
+| C024 | `docs/zatca-sandbox.md#submit-one-standard-invoice` | `tests/mock-clearance.py:11` | BOUND |
