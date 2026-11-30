@@ -7,11 +7,11 @@
 | C003 | `README.md#storage-and-recovery` | `recovery` | BOUND |
 | C004 | `README.md#schema-versions` | `migrate_v1_v2_test` | BOUND |
 | C005 | `README.md#business-layer-api` | `src/purchase.h:23` | BOUND |
-| C006 | `README.md#purchasing-and-valuation` | `valuation_avg_test` | BOUND |
+| C006 | `README.md#purchasing-and-valuation` | `valuation_balance_test` | BOUND |
 | C007 | `README.md#accounts-dates-and-reports` | `trial_balance_test` | BOUND |
 | C008 | `README.md#tax-and-export-contracts` | `zatca_tlv_test` | BOUND |
 | C009 | `README.md#audit-verification` | `hash_chain_test` | BOUND |
-| C010 | `README.md#documents-and-support` | `src/win.c:746` | BOUND |
+| C010 | `README.md#documents-and-support` | `pdf` | BOUND |
 | C011 | `README.md#build-and-verify` | `scripts/Build.ps1:21` | BOUND |
 | C012 | `docs/purchasing-ar.md#تسوية-أمر-الشراء` | `order` | BOUND |
 | C013 | `docs/purchasing-ar.md#أين-تختلف-أنظمة-erp` | `tests/docs/claims.py:74` | BOUND |

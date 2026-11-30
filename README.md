@@ -76,6 +76,8 @@ Overflow rejects the transaction.
 | Audit verification | **audit_append**, **audit_verify**; [audit.h](src/audit.h) | **hash_chain_test** |
 | Export receipts | **export_finish**, **export_write**, **export_free**; [export.h](src/export.h) | Domain report tests and **hash_chain_test** |
 
+[Prior 14-test receipt](docs/evidence/arch03-linux.json) · [Prior CTest output](docs/evidence/arch03-ctest.txt)
+
 ### Purchasing and valuation
 
 Each receipt and invoice line identifies its PO line. Invoice quantity cannot
@@ -169,13 +171,13 @@ database. SHA-256 chaining does not authenticate that administrator.
 
 ## Documents and support
 
-- **PDF workspace** opens local PDFs up to 256 MiB. Inspect top-level text objects, search page text, rotate, merge, reorder, extract, print or export a page to PNG at 150 DPI. Edits save to a new copy. Standard-font replacement supports printable ASCII in Helvetica, Courier and Times-Roman. Other fonts use characters present in the selected object. Arabic extraction depends on the source mapping. Arabic shaping for replacement, OCR, passwords and signature preservation are unsupported.
-- **Process image** decodes the first WIC frame. Crop, flip, rotate or resize and save JPEG, PNG, BMP or GIF. Output width is capped at 16,000 px. Resized output is capped at 16,000 px high and 64,000,000 pixels. JPEG limits use 1,000-byte kB. Quality runs from 95 down to 5 in steps of 5. An unmet byte limit returns an error.
-- **Support** opens a user-selected Windows provider. Quick Assist uses the internet. Remote Desktop prompts for credentials and can use a LAN. The existing Windows Remote Assistance invitation command is also available.
+- **PDF workspace** opens local PDFs up to 256 MiB. Inspect top-level text objects, search page text, rotate, merge, reorder, extract, print or export a page to PNG at 150 DPI. Edits save to a new copy. Standard-font replacement supports printable ASCII in Helvetica, Courier and Times-Roman. Other fonts use characters present in the selected object. Arabic extraction depends on the source mapping. [PDF implementation](src/pdf.c)
+- **Process image** decodes the first WIC frame. Crop, flip, rotate or resize and save JPEG, PNG, BMP or GIF. Output width is capped at 16,000 px. Resized output is capped at 16,000 px high and 64,000,000 pixels. JPEG limits use 1,000-byte kB. Quality runs from 95 down to 5 in steps of 5. An unmet byte limit returns an error. [Image codec](src/imagecodec.c)
+- **Support** opens a user-selected Windows provider. Quick Assist uses the internet. Remote Desktop prompts for credentials and can use a LAN. The menu also offers a Windows Remote Assistance invitation. [Support providers](src/support.c)
 
 ## Build and verify
 
-CTest uses Python 3 to resolve documentation evidence, parse exported XML and verify export bytes.
+CTest uses Python 3 to resolve documentation evidence, parse exported XML and verify export bytes. Run `ctest --test-dir build-linux/doc-gates --output-on-failure` to repeat the two documentation gates. [Claim bindings](docs/claims.md)
 
 On Windows x64, use Visual Studio 2022 Desktop development with C++, the Windows SDK, CMake and PowerShell.
 
@@ -192,8 +194,7 @@ On Linux, install a C11 compiler, CMake and the SQLite development package. Veri
 ```sh
 cmake -S . -B build-linux
 cmake --build build-linux
-ctest --test-dir build-linux --output-on-failure
-ctest --test-dir build-linux/doc-gates --output-on-failure
+ctest --test-dir build-linux -V
 ```
 
-[Prior 14-test receipt](docs/evidence/arch03-linux.json) · [Prior CTest output](docs/evidence/arch03-ctest.txt) · [Linux dashboard receipt](docs/evidence/arch01-linux.json) · [Network syscall trace](docs/evidence/arch01-network.txt) · [Image and PDF limits](docs/tools.tsv) · [Earlier desktop receipt](docs/evidence/acceptance.json)
+[Linux dashboard receipt](docs/evidence/arch01-linux.json) · [Network syscall trace](docs/evidence/arch01-network.txt) · [Image and PDF limits](docs/tools.tsv) · [Earlier desktop receipt](docs/evidence/acceptance.json)

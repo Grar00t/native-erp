@@ -31,8 +31,8 @@ int main(int argc, char **argv) {
     CHECK(sqlite3_exec(db.db, "DELETE FROM journal", NULL, NULL, NULL) == SQLITE_CONSTRAINT);
     CHECK(!strcmp(sqlite3_errmsg(db.db), "POSTED"));
     CHECK(dashboard_read(&db, "a", &n));
-    CHECK(equal(n.workspace, (int64_t[]){2, 1, 1, 1, 1, 1, 7}, DASH_KPIS));
-    CHECK(equal(n.company, (int64_t[]){1, 1, 1, 1, 0}, DASH_CATEGORIES));
+    CHECK(equal(n.workspace, (int64_t[]){2, 1, 1, 1, 1, 2, 7}, DASH_KPIS));
+    CHECK(equal(n.company, (int64_t[]){1, 1, 1, 1, 1}, DASH_CATEGORIES));
     CHECK(dashboard_read(&db, "b", &n));
     CHECK(equal(n.company, (int64_t[]){0, 0, 0, 0, 1}, DASH_CATEGORIES));
     CHECK(dashboard_read(&db, "absent", &n) && equal(n.company, empty, DASH_CATEGORIES));

@@ -1,6 +1,8 @@
 #include "store_migrate.h"
 #include "recovery.h"
 #include "audit.h"
+#include "accounts.h"
+#include "purchase.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -101,6 +103,18 @@ int main(int argc, char **argv) {
     CHECK(store_open_existing(&s, restored));
     CHECK(number(s.db, "SELECT count(*) FROM companies WHERE lock_date='2026-01-01'") == 1);
     CHECK(audit_verify(&s, &bad));
+    store_close(&s);
+    CHECK(store_open_existing(&s, restored));
+    PurchaseDocumentLine next = {1, 1, 1, 0};
+    CHECK(!purchase_receive(&s, "MIGRATION-TEST", "R3", "P", "2026-01-07", &next, 1));
+    CHECK(!strcmp(s.error, "INVENTORY_BALANCE_MISMATCH"));
+    CHECK(number(s.db, "SELECT count(*) FROM receipt") == before.receipts);
+    CHECK(number(s.db, "SELECT count(*) FROM journal") == before.entries);
+    CHECK(accounts_post(&s, "MIGRATION-TEST", "OPENING", "2026-01-07", "INVENTORY", "GRNI", 750));
+    CHECK(purchase_receive(&s, "MIGRATION-TEST", "R3", "P", "2026-01-07", &next, 1));
+    CHECK(number(s.db, "SELECT sum(qty*average_halalas) FROM inventory") == 875);
+    CHECK(number(s.db, "SELECT sum(debit_halalas-credit_halalas) FROM journal_lines "
+                       "WHERE account_code='INVENTORY'") == 875);
     store_close(&s);
     CHECK(fixture(failed));
     CHECK(sqlite3_open(failed, &s.db) == SQLITE_OK);

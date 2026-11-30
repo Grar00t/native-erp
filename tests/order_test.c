@@ -85,8 +85,14 @@ int main(int argc, char **argv) {
     CHECK(!order_read(&db, "B", "PO-%") && !strcmp(db.error, "ORDER_NOT_FOUND"));
     CHECK(store_write(&db, PURCHASE, "B", "أمر'١", "نص \"مراجع\"\\سطر\nثانٍ\t",
                       "9223372036854775807", "1"));
-    CHECK(store_write(&db, RECEIVE, "B", "ر", "أمر'١", "9223372036854775807", ""));
-    s = order_read(&db, "B", "أمر'١");
+    CHECK(!store_write(&db, RECEIVE, "B", "ر", "أمر'١", "9223372036854775807", "") &&
+          strstr(db.error, "VALUATION_OVERFLOW"));
+    /* The maximum unit count and value both fit in a company with no other holdings. */
+    CHECK(store_write(&db, COMPANY, "MAX", "Integer boundary", "", "", ""));
+    CHECK(store_write(&db, PURCHASE, "MAX", "أمر'١", "نص \"مراجع\"\\سطر\nثانٍ\t",
+                      "9223372036854775807", "1"));
+    CHECK(store_write(&db, RECEIVE, "MAX", "ر", "أمر'١", "9223372036854775807", ""));
+    s = order_read(&db, "MAX", "أمر'١");
     CHECK(s && s->received == INT64_MAX && !strcmp(s->reference, "أمر'١"));
     json = order_json(s, &size);
     CHECK(json && strstr(json, "\"ordered\":\"9223372036854775807\"") &&

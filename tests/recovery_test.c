@@ -60,7 +60,7 @@ int main(int argc, char **argv) {
     CHECK(exec(source.db, "BEGIN IMMEDIATE; INSERT INTO company VALUES ('X','uncommitted')"));
     CHECK(recovery_copy(live, backup, &counts) == REC_OK);
     CHECK(counts.companies == 1 && counts.contracts == 1 && counts.orders == 1 &&
-          counts.receipts == 1 && counts.invoices == 1 && counts.entries == 1 &&
+          counts.receipts == 1 && counts.invoices == 1 && counts.entries == 2 &&
           counts.events == 6);
     CHECK(exec(source.db, "ROLLBACK"));
     CHECK(store_write(&source, COMPANY, "B", "after snapshot", "", "", ""));
@@ -72,7 +72,9 @@ int main(int argc, char **argv) {
     CHECK(store_open_existing(&work, restored));
     CHECK(text_is(work.db, "PRAGMA journal_mode", "delete"));
     CHECK(text_is(work.db, "SELECT title FROM contract", "صيانة"));
-    CHECK(text_is(work.db, "SELECT amount FROM journal", "250"));
+    CHECK(text_is(work.db, "SELECT amount FROM journal WHERE ref='J-1'", "250"));
+    CHECK(text_is(work.db, "SELECT amount FROM journal WHERE debit='INVENTORY' AND credit='GRNI'",
+                  "375"));
     CHECK(text_is(work.db, "SELECT po FROM receipt", "PO-4"));
     CHECK(text_is(work.db, "SELECT po FROM invoice", "PO-4"));
     CHECK(!store_write(&work, INVOICE, "A", "over", "PO-4", "2", "125") &&

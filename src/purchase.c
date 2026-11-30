@@ -474,6 +474,20 @@ static int post(Store *s, const char *company, const char *ref, const char *tag,
     return accounts_post_in_transaction(s, company, journal_ref, date, debit, credit, amount);
 }
 
+/* Each stream contains positive int64 amounts. Zero marks end of stream. */
+static int next_posted_amount(Store *s, sqlite3_stmt *p, int64_t *amount) {
+    int rc = sqlite3_step(p);
+    if (rc == SQLITE_DONE) {
+        *amount = 0;
+        return 1;
+    }
+    if (rc != SQLITE_ROW)
+        return fail(s, sqlite3_errmsg(s->db));
+    *amount = sqlite3_column_int64(p, 0);
+    return (sqlite3_column_type(p, 0) == SQLITE_INTEGER && *amount > 0) ||
+           fail(s, "INVALID_JOURNAL_AMOUNT");
+}
+
 /* Compare the posted control account with the entire company subledger. Historical
    free-text journals contribute to the same account as in accounts_report(). */
 static int inventory_matches_journal(Store *s, const char *company) {
@@ -493,15 +507,38 @@ static int inventory_matches_journal(Store *s, const char *company) {
     if (ok && rc != SQLITE_DONE)
         ok = fail(s, sqlite3_errmsg(s->db));
     sqlite3_finalize(p);
-    if (!ok || !prepare(s, &p, "SELECT coalesce(sum(debit_halalas-credit_halalas),0) "
-                               "FROM journal_lines WHERE company=? "
-                               "AND coalesce(account_code,account_text)='INVENTORY'"))
+    if (!ok)
         return 0;
-    if (!text(p, 1, company) || sqlite3_step(p) != SQLITE_ROW)
-        ok = fail(s, sqlite3_errmsg(s->db));
-    else if (sqlite3_column_type(p, 0) != SQLITE_INTEGER || sqlite3_column_int64(p, 0) != carrying)
+
+    /* Cancel debits against carrying value plus credits. Lifetime debit or credit
+       turnover can exceed INT64_MAX even with a representable net balance. */
+    sqlite3_stmt *debits = NULL, *credits = NULL;
+    const char *debit_query = "SELECT debit_halalas FROM journal_lines WHERE company=? AND "
+                              "coalesce(account_code,account_text)='INVENTORY' AND debit_halalas>0";
+    const char *credit_query = "SELECT credit_halalas FROM journal_lines WHERE company=? AND "
+                               "coalesce(account_code,account_text)='INVENTORY' AND credit_halalas>0";
+    int64_t debit = 0, credit = carrying;
+    ok = prepare(s, &debits, debit_query) && prepare(s, &credits, credit_query) &&
+         text(debits, 1, company) && text(credits, 1, company) &&
+         next_posted_amount(s, debits, &debit);
+    while (ok && debit > 0) {
+        if (credit == 0) {
+            ok = next_posted_amount(s, credits, &credit);
+            if (!ok || credit == 0)
+                break;
+        }
+        int64_t matched = debit < credit ? debit : credit;
+        debit -= matched;
+        credit -= matched;
+        if (debit == 0)
+            ok = next_posted_amount(s, debits, &debit);
+    }
+    if (ok && debit == 0 && credit == 0)
+        ok = next_posted_amount(s, credits, &credit);
+    if (ok && (debit != 0 || credit != 0))
         ok = fail(s, "INVENTORY_BALANCE_MISMATCH");
-    sqlite3_finalize(p);
+    sqlite3_finalize(debits);
+    sqlite3_finalize(credits);
     return ok;
 }
 
