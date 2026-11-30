@@ -72,24 +72,35 @@ if(WIN32 AND BUILD_TESTING)
  target_link_libraries(image_test PRIVATE windowscodecs ole32 oleaut32 uuid)
  add_test(NAME image COMMAND ${CMAKE_COMMAND} -Dkind=image -Dprogram=$<TARGET_FILE:image_test> -P ${CMAKE_SOURCE_DIR}/tests/run.cmake)
 endif()
-add_executable(pdf-inspect src/inspect.c)
-target_link_libraries(pdf-inspect PRIVATE documents)
-pdf_runtime(pdf-inspect)
-if(WIN32)
- target_link_libraries(pdf-inspect PRIVATE shell32)
-endif()
-
 add_executable(audit-verify src/audit_verify.c)
 target_link_libraries(audit-verify PRIVATE records)
 if(BUILD_TESTING)
  find_package(Python3 COMPONENTS Interpreter REQUIRED)
- foreach(kind migrate_v1_v2 three_way_match price_variance valuation_avg trial_balance period_lock zatca_tlv hash_chain)
+ foreach(kind migrate_v1_v2 three_way_match price_variance valuation_avg valuation_balance trial_balance period_lock zatca_tlv hash_chain)
   add_executable(${kind}_test tests/${kind}_test.c)
   target_link_libraries(${kind}_test PRIVATE records)
   add_test(NAME ${kind}_test COMMAND ${CMAKE_COMMAND} -Dkind=${kind}
    -Dprogram=$<TARGET_FILE:${kind}_test> -Dpython=${Python3_EXECUTABLE}
    -Dsource=${CMAKE_SOURCE_DIR} -P ${CMAKE_SOURCE_DIR}/tests/run-business.cmake)
  endforeach()
+endif()
+
+# Keep documentation gates independently runnable from the product regression suite.
+set(docs_build "${CMAKE_BINARY_DIR}/doc-gates")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS tests/docs/CMakeLists.txt)
+execute_process(COMMAND "${CMAKE_COMMAND}" -S "${CMAKE_SOURCE_DIR}/tests/docs" -B "${docs_build}"
+ "-DPRODUCT_BUILD=${CMAKE_BINARY_DIR}" "-DTEST_PYTHON=${Python3_EXECUTABLE}" "-DBIND_CLAIMS=${BUILD_TESTING}"
+ COMMAND_ERROR_IS_FATAL ANY)
+add_custom_target(check-docs ALL
+ COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${docs_build}" --output-on-failure --no-tests=error
+ VERBATIM)
+add_dependencies(records check-docs)
+
+add_executable(pdf-inspect src/inspect.c)
+target_link_libraries(pdf-inspect PRIVATE documents)
+pdf_runtime(pdf-inspect)
+if(WIN32)
+ target_link_libraries(pdf-inspect PRIVATE shell32)
 endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND BUILD_TESTING)
  add_library(net_shim SHARED tests/net_shim.c)

@@ -1,0 +1,40 @@
+cmake_minimum_required(VERSION 3.20)
+set(phrases
+  "attention[ -]+dilution" "vaswani" "instructgpt" "rlhf" "softmax" "transformer"
+  "activation[ -]+classifier" "(^|[^a-z0-9_])(xdp|dep|mmr)([^a-z0-9_]|$)"
+  "nx[ -]+bit" "merkle[ -]+mountain" "rfc[ -]+9162" "certificate[ -]+transparency"
+  "inclusion[ -]+proof" "consistency[ -]+proof"
+  "تلاشي الانتباه" "تخفيف الانتباه" "تمييع الانتباه" "مصنف تنشيطات"
+  "مصنف التنشيط" "شفافية الشهادات" "إثبات الإدراج" "إثبات الاتساق")
+list(JOIN phrases "|" pattern)
+if(NOT IS_DIRECTORY "${ROOT}/docs" OR NOT EXISTS "${ROOT}/README.md")
+  message(FATAL_ERROR "Missing documentation scope: ${ROOT}")
+endif()
+if(CMAKE_HOST_UNIX)
+  execute_process(COMMAND grep -RInEi -- "${pattern}" docs README.md WORKING_DIRECTORY "${ROOT}"
+    RESULT_VARIABLE rc OUTPUT_VARIABLE hits ERROR_VARIABLE errors)
+  if(rc STREQUAL "0")
+    message(FATAL_ERROR "G1 matches:\n${hits}")
+  elseif(NOT rc STREQUAL "1")
+    message(FATAL_ERROR "grep failed (${rc}): ${errors}")
+  endif()
+  message(STATUS "G1 grep -RInEi: 0 hits (grep exit 1)")
+else()
+  file(GLOB_RECURSE files LIST_DIRECTORIES false "${ROOT}/docs/*")
+  list(APPEND files "${ROOT}/README.md")
+  foreach(path IN LISTS files)
+    file(READ "${path}" prefix LIMIT 8192 HEX)
+    string(REGEX REPLACE "(..)" "\\1 " bytes "${prefix}")
+    if(bytes MATCHES "(^| )00 ")
+      continue()
+    endif()
+    file(STRINGS "${path}" lines ENCODING UTF-8)
+    foreach(line IN LISTS lines)
+      string(TOLOWER "${line}" folded)
+      if(folded MATCHES "${pattern}")
+        message(FATAL_ERROR "G1 match in ${path}: ${line}")
+      endif()
+    endforeach()
+  endforeach()
+  message(STATUS "G1: 0 hits")
+endif()

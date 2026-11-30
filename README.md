@@ -12,7 +12,7 @@ The first launch opens an empty Arabic dashboard. **إنشاء شركة** opens 
 - The chart counts five register types for the company selected in the header. **Recent references** groups that company's events by reference, counts the events in each group and shows the five most recently updated groups. Cards, chart and preview share one SQLite snapshot. A read error displays **Unavailable**. An empty workspace shows seven zeros and **Create company**.
 - Double-click a preview row or press Enter to open its purchase order when its latest action is an order, receipt or invoice. Other references open their history. Enter a search term or select a register filter to see transaction rows. **Register** opens the complete register.
 - **Ctrl+K** focuses the search field. Search matches references, descriptions and states. Arabic matching is literal and ASCII matching is case-insensitive. The status line gives the displayed and matching counts, with up to 500 rows displayed.
-- **Transactions** opens the existing posting form. Contracts move from draft to active to closed. This form retains its single-line purchasing workflow. Receipts cannot exceed the remaining quantity. The multiline domain API described below is separate from this form.
+- **Transactions** opens the posting form. Contracts move from draft to active to closed. This form retains its single-line purchasing workflow. Receipts cannot exceed the remaining quantity. The multiline domain API described below is separate from this form.
 - The existing journal form retains its two-account, positive-amount workflow. Posted entries reject updates and deletes. Amounts use signed 64-bit SAR halalas. The compatibility path marks unbound account text explicitly; its invoicing and journal posting remain separate operations.
 - **Purchasing → Order reconciliation** opens the order statement. Double-clicking an order, receipt or invoice opens its order. Preparing a receipt or invoice fills the form for review. **Save JSON** creates a new file and displays the SHA-256 of its exact UTF-8 bytes. [Purchasing guide](docs/purchasing-ar.md)
 
@@ -57,16 +57,12 @@ without asserting a historical VAT classification. Dates come from the matching
 original event when available; **1970-01-01** is the explicit fallback for a
 missing legacy posting date.
 
-Existing journal account strings become lines with **free_text_override=1**.
-No receipt, invoice, rounding or other journal is invented for legacy records.
-The valuation register can therefore include legacy stock for which the old
-general ledger contains no inventory posting. Reconcile those opening balances
-before treating the ledger and valuation totals as equivalent.
+Migration copies existing journal account strings with `free_text_override=1` and preserves the original journal count. If historical stock and the INVENTORY opening balance differ, the next receipt returns `INVENTORY_BALANCE_MISMATCH` and rolls back. An explicit opening journal can reconcile the documented difference. [Migration test](tests/migrate_v1_v2_test.c)
 
 ## Business-layer API
 
 The domain API is C11 and uses the same SQLite database as the desktop
-application. This change adds no UI workflow. Quantities are whole units;
+application. Quantities are whole units;
 prices, net amounts, taxes, variances and balances are **int64_t** SAR halalas.
 Overflow rejects the transaction.
 
@@ -81,6 +77,8 @@ Overflow rejects the transaction.
 | Audit verification | **audit_append**, **audit_verify**; [audit.h](src/audit.h) | **hash_chain_test** |
 | Export receipts | **export_finish**, **export_write**, **export_free**; [export.h](src/export.h) | Domain report tests and **hash_chain_test** |
 
+[Prior business-layer receipts](docs/evidence/arch03-linux.json) · [Original 14-test output](docs/evidence/arch03-ctest.txt) · [Prior integration with the offline test](docs/evidence/arch03-integration-ctest.txt)
+
 ### Purchasing and valuation
 
 Each receipt and invoice line identifies its PO line. Invoice quantity cannot
@@ -90,7 +88,7 @@ and is captured with the posted document. An accepted price difference posts
 **quantity × (invoice unit price − PO unit price)** to the company's variance
 account, initially **PRICE_VARIANCE**.
 
-New domain receipt postings debit **INVENTORY** and credit **GRNI**. Invoicing
+Receipt postings from both entry points debit **INVENTORY** and credit **GRNI**. Invoicing
 clears **GRNI** to **AP**, posts the accepted price variance, and posts input tax
 to **VAT_INPUT**. These operations, document lines and the event append share
 one write transaction.
@@ -100,9 +98,7 @@ and item. It aggregates the receipt's lines for an item, divides existing carryi
 value plus incoming value by the new quantity, and rounds the unit cost half up
 to one halala **once per receipt and item**. Stock-ledger rows record the resulting
 quantity, average and rounding difference. The difference between rounded carrying
-value and unrounded receipt valuation posts through **VALUATION_ROUNDING**, keeping
-new domain inventory postings aligned with the valuation register. The compatibility
-path preserves its original accounting behavior.
+value and unrounded receipt valuation posts through **VALUATION_ROUNDING**, and the transaction compares the company's INVENTORY debit balance with the sum of quantity × average cost across all items before committing.
 
 Valuation exports contain quantity, average and carrying value. Reconciliation
 exports contain received-not-invoiced quantity/value at the PO price and posted
@@ -116,7 +112,7 @@ Accounts have a company-scoped code, Arabic and English names, and one of
 entries require registered account codes. Posted journal headers, lines and
 metadata reject changes and deletion.
 
-**companies.lock_date** exposes the company's first permitted posting date.
+The `companies.lock_date` column exposes the company's first permitted posting date.
 Postings **before** that ISO date are rejected; postings on the date are allowed.
 An empty lock date explicitly unlocks the company. Backup and restore preserve
 this setting.
@@ -151,8 +147,8 @@ party information or timestamp for an exported invoice is rejected.
 **STAMP=UNVERIFIED**, **CLEARANCE=UNVERIFIED**. No CSID onboarding, secp256k1
 signature, FATOORA request, or Phase 2 portal acceptance is implemented. The core
 tax code opens no socket. Exact-byte export hashes are distinct from ZATCA's
-required transformed/canonicalized digest. See the cited
-[capability matrix and tax boundaries](docs/evidence/erp-matrix.md).
+required transformed/canonicalized digest. See the
+[capability matrix](docs/evidence/erp-matrix.md).
 
 ### Audit verification
 
@@ -176,14 +172,13 @@ database. SHA-256 chaining does not authenticate that administrator.
 
 ## Documents and support
 
-- **PDF workspace** opens local PDFs up to 256 MiB. Inspect top-level text objects, search page text, rotate, merge, reorder, extract, print or export a page to PNG at 150 DPI. Edits save to a new copy. Standard-font replacement supports printable ASCII in Helvetica, Courier and Times-Roman. Other fonts use characters present in the selected object. Arabic extraction depends on the source mapping. Arabic shaping for replacement, OCR, passwords and signature preservation are unsupported.
-- **Process image** decodes the first WIC frame. Crop, flip, rotate or resize and save JPEG, PNG, BMP or GIF. Output width is capped at 16,000 px. Resized output is capped at 16,000 px high and 64,000,000 pixels. JPEG limits use 1,000-byte kB. Quality runs from 95 down to 5 in steps of 5. An unmet byte limit returns an error.
-- **Support** opens a user-selected Windows provider. Quick Assist uses the internet. Remote Desktop prompts for credentials and can use a LAN. The existing Windows Remote Assistance invitation command is also available.
+- **PDF workspace** opens local PDFs up to 256 MiB. Inspect top-level text objects, search page text, rotate, merge, reorder, extract, print or export a page to PNG at 150 DPI. Edits save to a new copy. Standard-font replacement supports printable ASCII in Helvetica, Courier and Times-Roman. Other fonts use characters present in the selected object. Arabic extraction depends on the source mapping. [PDF implementation](src/pdf.c)
+- **Process image** decodes the first WIC frame. Crop, flip, rotate or resize and save JPEG, PNG, BMP or GIF. Output width is capped at 16,000 px. Resized output is capped at 16,000 px high and 64,000,000 pixels. JPEG limits use 1,000-byte kB. Quality runs from 95 down to 5 in steps of 5. An unmet byte limit returns an error. [Image codec](src/imagecodec.c)
+- **Support** opens a user-selected Windows provider. Quick Assist uses the internet. Remote Desktop prompts for credentials and can use a LAN. The menu also offers a Windows Remote Assistance invitation. [Support providers](src/support.c)
 
 ## Build and verify
 
-CTest uses Python 3 only for independent XML parsing and export-byte verification.
-Python is not a runtime dependency of the application or audit verifier.
+CTest uses Python 3 to resolve documentation evidence, parse exported XML and verify export bytes. Run `ctest --test-dir build-linux/doc-gates --output-on-failure` to repeat the two documentation gates. [Claim bindings](docs/claims.md)
 
 On Windows x64, use Visual Studio 2022 Desktop development with C++, the Windows SDK, CMake and PowerShell.
 
@@ -204,6 +199,6 @@ cmake --build build-linux
 ctest --test-dir build-linux -V
 ```
 
-The Linux `offline` test counts calls to `socket`, `connect`, `sendto`, `sendmsg` and `getaddrinfo` using LD_PRELOAD. It checks zero in `pdf-inspect` and the store, order and recovery tests. The positive control opens one AF_INET socket. To print the per-process counts, run `ctest --test-dir build-linux -R offline -V`. Windows desktop acceptance gates merge.
+The Linux `offline` test counts calls to `socket`, `connect`, `sendto`, `sendmsg` and `getaddrinfo` using LD_PRELOAD. It checks zero in `pdf-inspect` and the store, order and recovery tests. The positive control opens one AF_INET socket. To print the per-process counts, run `ctest --test-dir build-linux -R offline -V`. [Network-call test](tests/net_check.sh)
 
-[Business-layer receipts](docs/evidence/arch03-linux.json) · [Initial 14-test output](docs/evidence/arch03-ctest.txt) · [Integrated 15-test output](docs/evidence/arch03-integration-ctest.txt) · [Prior Linux dashboard receipt](docs/evidence/arch01-linux.json) · [Prior network syscall trace](docs/evidence/arch01-network.txt) · [Image and PDF limits](docs/tools.tsv) · [Earlier desktop receipt](docs/evidence/acceptance.json)
+[Prior Linux dashboard receipt](docs/evidence/arch01-linux.json) · [Prior network syscall trace](docs/evidence/arch01-network.txt) · [Image and PDF limits](docs/tools.tsv) · [Earlier desktop receipt](docs/evidence/acceptance.json)

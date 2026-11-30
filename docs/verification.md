@@ -1,6 +1,6 @@
 # Release verification
 
-The Windows package contains output from the current build in `verification/`. Run `scripts/Package.ps1` from a clean commit. Passing the native tests and desktop checks is required before the script creates a release archive. A failing check retains diagnostics in the build tree. Reference inputs and workflow test records live in temporary directories.
+Run `scripts/Package.ps1` from a clean Windows checkout. It runs the build and desktop tests, verifies the starting commit and records SHA-256 for the packaged files. [Packaging script](../scripts/Package.ps1)
 
 | Evidence | Condition |
 |---|---|
@@ -13,8 +13,5 @@ The Windows package contains output from the current build in `verification/`. R
 | pdf-inspect | On a supplied document, scan each page and return the actual number of pages and top-level text objects |
 
 The Windows and Linux PDFium builds are pinned to upstream bundle tag `chromium/8179`. SHA-256 of the Windows x64 TGZ is `836a77c9053f624839c66010cddea7b675628a36b8831d2330178bb169d241b6`. SHA-256 of the Linux x64 TGZ is `b4766a6bf2856efbcc6c3cc7d6ae9022bdc6bb36ddc1acdd92d1f1873f773f4b`. The pinned archives are the non-V8 release assets.
-
-A two-person support session, physical printer output, HEIC codec availability, Arabic editing with subset fonts, enterprise identity and multi-client PostgreSQL transactions have separate acceptance conditions. A successful desktop launch or native test does not verify them.
-
 
 The desktop test opens order reconciliation in Arabic and English, compares the displayed digest to the saved JSON, and prepares a receipt and an invoice through the posting form. The packaged order statement comes from its temporary UI-TEST workspace. The receipt records separate SHA-256 values for the report, the comparison document and the three binaries. Packaging checks the starting commit again after collecting the outputs. The snapshot format and source-system comparison are documented in [the purchasing guide](purchasing-ar.md).

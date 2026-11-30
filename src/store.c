@@ -164,16 +164,25 @@ int store_write(Store *s, enum Operation op, const char *company, const char *re
     if (!sql(s, "BEGIN IMMEDIATE"))
         return 0;
     int ok = 1;
+    char posting_date[11] = {0};
     if (op != COMPANY) {
         sqlite3_stmt *date = NULL;
-        ok = sqlite3_prepare_v2(s->db, "SELECT date('now')", -1, &date, NULL) == SQLITE_OK && sqlite3_step(date) == SQLITE_ROW;
-        if (ok) ok = accounts_check_date(s, company, (const char *)sqlite3_column_text(date, 0));
-        else fail(s, sqlite3_errmsg(s->db));
+        ok = sqlite3_prepare_v2(s->db, "SELECT date('now')", -1, &date, NULL) == SQLITE_OK &&
+             sqlite3_step(date) == SQLITE_ROW && sqlite3_column_text(date, 0) &&
+             sqlite3_column_bytes(date, 0) == 10;
+        if (ok) {
+            memcpy(posting_date, sqlite3_column_text(date, 0), 10);
+            ok = accounts_check_date(s, company, posting_date);
+        } else {
+            fail(s, "CLOCK_ERROR");
+        }
         sqlite3_finalize(date);
     }
-    if (ok) ok = execute(s, stmts[op], v, nv, n, nn);
+    if (ok)
+        ok = execute(s, stmts[op], v, nv, n, nn);
     if (ok && (op == PURCHASE || op == RECEIVE || op == INVOICE))
-        ok = purchase_legacy(s, op, company, ref, details, n[0], op == RECEIVE ? 0 : n[1]);
+        ok = purchase_legacy(s, op, company, ref, details, n[0], op == RECEIVE ? 0 : n[1],
+                             posting_date);
     if (ok && op == JOURNAL)
         ok = accounts_legacy(s, company, ref);
     if (ok) {

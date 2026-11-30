@@ -69,7 +69,7 @@ int main(int argc, char **argv) {
     store_close(&s);
     CHECK(store_open(&s, argv[1]));
     rows = 0;
-    CHECK(store_search(&s, "A", ALL, "", tally, &rows) && rows == 6);
+    CHECK(store_search(&s, "A", ALL, "", tally, &rows) && rows == 7);
     store_close(&s);
     puts("store assertions passed");
     printf("assertions=%d\n", count);
