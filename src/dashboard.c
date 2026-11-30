@@ -2,9 +2,10 @@
 
 #include "win.h"
 #include <math.h>
+#include <stdlib.h>
 #include <wchar.h>
 
-enum { FIRST_KPI = 400, CHART = FIRST_KPI + DASH_KPIS };
+enum { FIRST_KPI = 400, CHART = FIRST_KPI + DASH_KPIS, ACTIVITY_PREVIEW };
 static const wchar_t *const names[DASH_KPIS][2] = {
     {L"Companies", L"الشركات"},   {L"Contracts", L"العقود"},  {L"Orders", L"أوامر الشراء"},
     {L"Receipts", L"الاستلامات"}, {L"Invoices", L"الفواتير"}, {L"Journal entries", L"القيود"},
@@ -13,13 +14,55 @@ static const NativeColor chart_colors[DASH_CATEGORIES] = {NATIVE_AZURE_REF, NATI
                                                           NATIVE_CHART_PURPLE, NATIVE_CHART_AMBER,
                                                           NATIVE_CHART_SLATE};
 
+static void preview_rows(Dashboard *v) {
+    HWND list = v->preview;
+    SendMessageW(list, WM_SETREDRAW, FALSE, 0);
+    ListView_DeleteAllItems(list);
+    for (int i = 0; i < (v->available ? v->counts.shown : 1); ++i) {
+        const DashboardActivity *entry = &v->counts.recent[i];
+        wchar_t *ref = v->available ? widen(entry->reference) : NULL;
+        LVITEMW item = {0};
+        item.mask = LVIF_TEXT;
+        item.iItem = i;
+        item.pszText = ref ? ref : (v->available ? L"—" : T(L"Read failed", L"تعذرت القراءة"));
+        int row = ListView_InsertItem(list, &item);
+        free(ref);
+        if (!v->available)
+            break;
+        const wchar_t *action = translated(entry->action);
+        wchar_t *raw = action ? NULL : widen(entry->action);
+        wchar_t count[32];
+        swprintf(count, 32, L"%lld", (long long)entry->events);
+        ListView_SetItemText(list, row, 1, (wchar_t *)(action ? action : raw ? raw : L"—"));
+        ListView_SetItemText(list, row, 2, count);
+        free(raw);
+    }
+    dashboard_register_height(list);
+    SendMessageW(list, WM_SETREDRAW, TRUE, 0);
+    InvalidateRect(list, NULL, TRUE);
+}
 void dashboard_create(Dashboard *v, HWND parent) {
     for (int i = 0; i < DASH_KPIS; ++i)
         v->kpis[i] = control(parent, L"STATIC", L"", SS_OWNERDRAW, FIRST_KPI + i);
     v->chart = control(parent, L"STATIC", L"", SS_OWNERDRAW, CHART);
+    v->preview =
+        control(parent, WC_LISTVIEWW, T(L"Recent references", L"أحدث المراجع"),
+                LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_TABSTOP, ACTIVITY_PREVIEW);
+    ListView_SetExtendedListViewStyle(v->preview,
+                                      LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_LABELTIP);
+    const wchar_t *labels[] = {T(L"Reference", L"المرجع"), T(L"Latest action", L"آخر إجراء"),
+                               T(L"Events", L"الحركات")};
+    for (int i = 0; i < 3; ++i) {
+        LVCOLUMNW col = {0};
+        col.mask = LVCF_TEXT | LVCF_WIDTH;
+        col.pszText = (wchar_t *)labels[i];
+        col.cx = 120;
+        ListView_InsertColumn(v->preview, i, &col);
+    }
 }
 void dashboard_update(Dashboard *v, Store *store, const char *company) {
     v->available = dashboard_read(store, company, &v->counts);
+    preview_rows(v);
     wchar_t text[512];
     for (int i = 0; i < DASH_KPIS; ++i) {
         if (v->available)

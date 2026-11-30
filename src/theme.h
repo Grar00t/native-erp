@@ -29,13 +29,13 @@ typedef enum { NATIVE_PALETTE(NATIVE_KEY) NATIVE_COLOR_COUNT } NativeColor;
 #undef NATIVE_KEY
 
 #define NATIVE_GRID_METRICS(X)                                                                     \
-    X(TOPBAR_H, 56)                                                                                \
-    X(RAIL_W, 232) X(RAIL_COLLAPSED_W, 64) X(RAIL_ITEM_H, 44) X(ROW_H, 40) X(CARD_RADIUS, 8)       \
-        X(GUTTER, 16) X(CARD_PAD, 16)
-#define NATIVE_GRID_KEY(key, value) NATIVE_##key = value,
+    X(TOPBAR_H, 56), X(RAIL_W, 232), X(RAIL_COLLAPSED_W, 64), X(RAIL_ITEM_H, 44), X(ROW_H, 40),    \
+        X(CARD_RADIUS, 8), X(GUTTER, 16), X(CARD_PAD, 16)
+#define NATIVE_GRID_KEY(key, value) NATIVE_##key = value
 enum {
     NATIVE_UNIT = 4,
-    NATIVE_GRID_METRICS(NATIVE_GRID_KEY) NATIVE_BORDER = 1,
+    NATIVE_GRID_METRICS(NATIVE_GRID_KEY),
+    NATIVE_BORDER = 1,
     NATIVE_HOVER_RING = 1,
     NATIVE_FOCUS_RING = 1,
     NATIVE_META_PX = 11,
@@ -57,6 +57,7 @@ enum {
 #include <windows.h>
 #include <commctrl.h>
 #define NATIVE_FONT_QUALITY CLEARTYPE_QUALITY
+#define NATIVE_COLORREF_ENTRY(key, r, g, b, roles) {RGB(r, g, b), roles},
 typedef enum {
     FONT_BODY,
     FONT_META,

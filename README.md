@@ -9,7 +9,8 @@ Run `NativeERP.exe` with `pdfium.dll` in the same directory. The release also in
 The first launch opens an empty Arabic dashboard. **إنشاء شركة** opens the company form. **English** switches the shell, menus and tools to English. The language preference is stored in the workspace directory.
 
 - The seven cards count companies, contracts, purchase orders, receipts, supplier invoices, journal entries and events across the open database.
-- The register and chart use the company selected in the header. The chart groups contracts, orders, receipts, invoices and journal entries. History has its own register filter.
+- The chart counts five register types for the company selected in the header. **Recent references** groups that company's events by reference, counts the events in each group and shows the five most recently updated groups. Cards, chart and preview share one SQLite snapshot. A read error displays **Unavailable**. An empty workspace shows seven zeros and **Create company**.
+- Double-click a preview row or press Enter to open its purchase order when its latest action is an order, receipt or invoice. Other references open their history. Enter a search term or select a register filter to see transaction rows. **Register** opens the complete register.
 - **Ctrl+K** focuses the search field. Search matches references, descriptions and states. Arabic matching is literal and ASCII matching is case-insensitive. The status line gives the displayed and matching counts, with up to 500 rows displayed.
 - **Transactions** opens the existing posting form. Contracts move from draft to active to closed. This form retains its single-line purchasing workflow. Receipts cannot exceed the remaining quantity. The multiline domain API described below is separate from this form.
 - The existing journal form retains its two-account, positive-amount workflow. Posted entries reject updates and deletes. Amounts use signed 64-bit SAR halalas. The compatibility path marks unbound account text explicitly; its invoicing and journal posting remain separate operations.
@@ -188,11 +189,12 @@ On Windows x64, use Visual Studio 2022 Desktop development with C++, the Windows
 
 ```powershell
 .\scripts\Build.ps1
-.\build-win\Release\NativeERP.exe
-.\scripts\Verify-Dashboard.ps1 -Evidence .\build-win\acceptance
+.\scripts\Test-Desktop.ps1 -Exe (Resolve-Path .\build-win\Release\NativeERP.exe).Path -Evidence .\build-win\acceptance
+. .\scripts\FileHash.ps1
+Get-Sha256 (Resolve-Path .\build-win\Release\NativeERP.exe).Path
 ```
 
-`Build.ps1 -Offline` uses the cached, hash-checked Windows PDFium archive in `.deps`. The acceptance command builds, tests the two-file GUI payload in a fresh directory, and writes exit codes, binary digests, paint timing, working set and screenshots.
+`Build.ps1 -Offline` uses the cached, hash-checked Windows PDFium archive in `.deps`. For a combined receipt, run `.\scripts\Verify-Dashboard.ps1 -Evidence .\build-win\acceptance`. It builds and tests a two-file GUI payload and records exit codes, binary digests, first-paint timing, working set and screenshots.
 
 On Linux, install a C11 compiler, CMake and the SQLite development package. Verify the pinned Linux PDFium archive and extract it under `.deps/linux`. [Bundle hashes and verification conditions](docs/verification.md)
 
@@ -202,4 +204,6 @@ cmake --build build-linux
 ctest --test-dir build-linux -V
 ```
 
-[Business-layer 14-test receipt](docs/evidence/arch03-linux.json) · [Full CTest output](docs/evidence/arch03-ctest.txt) · [Linux dashboard receipt](docs/evidence/arch01-linux.json) · [Network syscall trace](docs/evidence/arch01-network.txt) · [Image and PDF limits](docs/tools.tsv) · [Earlier desktop receipt](docs/evidence/acceptance.json)
+The Linux `offline` test counts calls to `socket`, `connect`, `sendto`, `sendmsg` and `getaddrinfo` using LD_PRELOAD. It checks zero in `pdf-inspect` and the store, order and recovery tests. The positive control opens one AF_INET socket. To print the per-process counts, run `ctest --test-dir build-linux -R offline -V`. Windows desktop acceptance gates merge.
+
+[Business-layer receipts](docs/evidence/arch03-linux.json) · [Initial 14-test output](docs/evidence/arch03-ctest.txt) · [Integrated 15-test output](docs/evidence/arch03-integration-ctest.txt) · [Prior Linux dashboard receipt](docs/evidence/arch01-linux.json) · [Prior network syscall trace](docs/evidence/arch01-network.txt) · [Image and PDF limits](docs/tools.tsv) · [Earlier desktop receipt](docs/evidence/acceptance.json)

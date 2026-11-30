@@ -256,6 +256,76 @@
       "exit_code": 128,
       "elapsed_ms": 9025,
       "key_output_line": "fatal: could not read Username for 'https://github.com': No such device or address"
+    },
+    {
+      "phase": "P8",
+      "command": "git fetch origin refs/heads/arch01/erp-depth:refs/remotes/origin/arch01/erp-depth",
+      "exit_code": 0,
+      "elapsed_ms": 8602,
+      "key_output_line": " * [new branch]      arch01/erp-depth -> origin/arch01/erp-depth"
+    },
+    {
+      "phase": "P8",
+      "command": "git diff --exit-code",
+      "exit_code": 0,
+      "elapsed_ms": 3,
+      "key_output_line": "completed"
+    },
+    {
+      "phase": "P8",
+      "command": "git update-ref refs/heads/arch01/erp-depth 31ba178c21a36f07d3cd15d6f1b17e39dccabd51 10555debfed3f4878fd8716ecb27e930a6c253bb",
+      "exit_code": 0,
+      "elapsed_ms": 3,
+      "key_output_line": "completed"
+    },
+    {
+      "phase": "P8",
+      "command": "git branch --set-upstream-to=origin/arch01/erp-depth arch01/erp-depth",
+      "exit_code": 0,
+      "elapsed_ms": 3,
+      "key_output_line": "branch 'arch01/erp-depth' set up to track 'origin/arch01/erp-depth'."
+    },
+    {
+      "phase": "P8",
+      "command": "git merge-base --is-ancestor 8a312b700a5ac10c8631d7dd1fb160cfb942a4ec HEAD",
+      "exit_code": 0,
+      "elapsed_ms": 2,
+      "key_output_line": "completed"
+    },
+    {
+      "phase": "P8",
+      "command": "git ls-remote origin refs/heads/arch01/erp-depth",
+      "exit_code": 0,
+      "elapsed_ms": 7654,
+      "key_output_line": "31ba178c21a36f07d3cd15d6f1b17e39dccabd51\trefs/heads/arch01/erp-depth"
+    },
+    {
+      "phase": "P8_INTEGRATION",
+      "command": "git diff --check",
+      "exit_code": 0,
+      "elapsed_ms": 4,
+      "key_output_line": "completed"
+    },
+    {
+      "phase": "P8_INTEGRATION",
+      "command": "cmake -S . -B build-linux",
+      "exit_code": 0,
+      "elapsed_ms": 673,
+      "key_output_line": "-- Build files have been written to: /workspace/scratch/dd5685e4a7ec/native-erp/build-linux"
+    },
+    {
+      "phase": "P8_INTEGRATION",
+      "command": "cmake --build build-linux -j 4",
+      "exit_code": 0,
+      "elapsed_ms": 542,
+      "key_output_line": "[100%] Built target dashboard_test"
+    },
+    {
+      "phase": "P8_INTEGRATION",
+      "command": "ctest --test-dir build-linux -V",
+      "exit_code": 0,
+      "elapsed_ms": 2131,
+      "key_output_line": "100% tests passed out of 15"
     }
   ],
   "verified_code_tree": "4f03fc70a371b53c894766a31de754b99fb7dc50",
@@ -270,5 +340,30 @@
       "elapsed_ms": 9025,
       "key_output_line": "fatal: could not read Username for 'https://github.com': No such device or address"
     }
+  },
+  "integration": {
+    "main_sha": "114f5b43b795c8485fb051e8e8d4aaf067ad3b57",
+    "reason": "Concurrent PR2 merged after the initial main snapshot; resolve CMakeLists.txt and README.md conflicts on the work branch.",
+    "ctest": {
+      "phase": "P8_INTEGRATION",
+      "command": "ctest --test-dir build-linux -V",
+      "exit_code": 0,
+      "elapsed_ms": 2131,
+      "key_output_line": "100% tests passed out of 15",
+      "total": 15,
+      "passed": 15,
+      "failed": 0,
+      "raw_output": "docs/evidence/arch03-integration-ctest.txt",
+      "raw_output_sha256": "d12aaef12faf6136e0e8de659bbbf0f5c495563b03b1e9c7e397cdc7b5abd81d"
+    },
+    "ui_source_files_changed_against_main": 0,
+    "added_test_from_main": "offline"
+  },
+  "delivery_numbering": {
+    "requested": 2,
+    "actual": 3,
+    "requested_number_already_merged": "https://github.com/Grar00t/native-erp/pull/2",
+    "actual_pr": "https://github.com/Grar00t/native-erp/pull/3",
+    "exact_number_requirement_satisfied": false
   }
 }

@@ -8,7 +8,10 @@ it does not mean the product lacks it. Each competitor cell has one documentatio
 URL. NativeERP cells name CTest evidence or explicitly state `UNVERIFIED`.
 Execution results belong to the [14-test Linux receipt](arch03-linux.json) and
 [full CTest output](arch03-ctest.txt). All named NativeERP tests passed on the
-verified code commit recorded in that receipt.
+verified code commit recorded in that receipt. The concurrent main update added
+an `offline` test; the [integrated 15-test run](arch03-integration-ctest.txt) also
+passes after resolving the build/documentation conflicts. No UI source differs
+from that main update.
 
 ## Capability matrix
 
