@@ -11,7 +11,7 @@ The first launch opens an empty Arabic dashboard. **إنشاء شركة** opens 
 - The seven cards count companies, contracts, purchase orders, receipts, supplier invoices, journal entries and events across the open database.
 - The register and chart use the company selected in the header. The chart groups contracts, orders, receipts, invoices and journal entries. History has its own register filter.
 - **Ctrl+K** focuses the search field. Search matches references, descriptions and states. Arabic matching is literal and ASCII matching is case-insensitive. The status line gives the displayed and matching counts, with up to 500 rows displayed.
-- **Transactions** opens the existing posting form. Contracts move from draft to active to closed. This form retains its single-line purchasing workflow. Receipts cannot exceed the remaining quantity. The multiline domain API described below is separate from this form.
+- **Transactions** opens the posting form. Contracts move from draft to active to closed. This form retains its single-line purchasing workflow. Receipts cannot exceed the remaining quantity. The multiline domain API described below is separate from this form.
 - The existing journal form retains its two-account, positive-amount workflow. Posted entries reject updates and deletes. Amounts use signed 64-bit SAR halalas. The compatibility path marks unbound account text explicitly; its invoicing and journal posting remain separate operations.
 - **Purchasing → Order reconciliation** opens the order statement. Double-clicking an order, receipt or invoice opens its order. Preparing a receipt or invoice fills the form for review. **Save JSON** creates a new file and displays the SHA-256 of its exact UTF-8 bytes. [Purchasing guide](docs/purchasing-ar.md)
 
@@ -56,11 +56,7 @@ without asserting a historical VAT classification. Dates come from the matching
 original event when available; **1970-01-01** is the explicit fallback for a
 missing legacy posting date.
 
-Existing journal account strings become lines with **free_text_override=1**.
-No receipt, invoice, rounding or other journal is invented for legacy records.
-The valuation register can therefore include legacy stock for which the old
-general ledger contains no inventory posting. Reconcile those opening balances
-before treating the ledger and valuation totals as equivalent.
+Migration copies existing journal account strings with `free_text_override=1` and preserves the original journal count. If historical stock and the INVENTORY opening balance differ, the next receipt returns `INVENTORY_BALANCE_MISMATCH` and rolls back. An explicit opening journal can reconcile the documented difference. [Migration test](tests/migrate_v1_v2_test.c)
 
 ## Business-layer API
 
@@ -89,7 +85,7 @@ and is captured with the posted document. An accepted price difference posts
 **quantity × (invoice unit price − PO unit price)** to the company's variance
 account, initially **PRICE_VARIANCE**.
 
-New domain receipt postings debit **INVENTORY** and credit **GRNI**. Invoicing
+Receipt postings from both entry points debit **INVENTORY** and credit **GRNI**. Invoicing
 clears **GRNI** to **AP**, posts the accepted price variance, and posts input tax
 to **VAT_INPUT**. These operations, document lines and the event append share
 one write transaction.
@@ -99,9 +95,7 @@ and item. It aggregates the receipt's lines for an item, divides existing carryi
 value plus incoming value by the new quantity, and rounds the unit cost half up
 to one halala **once per receipt and item**. Stock-ledger rows record the resulting
 quantity, average and rounding difference. The difference between rounded carrying
-value and unrounded receipt valuation posts through **VALUATION_ROUNDING**, keeping
-new domain inventory postings aligned with the valuation register. The compatibility
-path preserves its original accounting behavior.
+value and unrounded receipt valuation posts through **VALUATION_ROUNDING**, and the transaction compares the company's INVENTORY debit balance with the sum of quantity × average cost across all items before committing.
 
 Valuation exports contain quantity, average and carrying value. Reconciliation
 exports contain received-not-invoiced quantity/value at the PO price and posted

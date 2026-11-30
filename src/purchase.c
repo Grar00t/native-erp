@@ -474,6 +474,53 @@ static int post(Store *s, const char *company, const char *ref, const char *tag,
     return accounts_post_in_transaction(s, company, journal_ref, date, debit, credit, amount);
 }
 
+/* Compare the posted control account with the entire company subledger. Historical
+   free-text journals contribute to the same account as in accounts_report(). */
+static int inventory_matches_journal(Store *s, const char *company) {
+    sqlite3_stmt *p = NULL;
+    if (!prepare(s, &p, "SELECT qty,average_halalas FROM inventory WHERE company=?"))
+        return 0;
+    int64_t carrying = 0;
+    int ok = text(p, 1, company), rc = SQLITE_ERROR;
+    while (ok && (rc = sqlite3_step(p)) == SQLITE_ROW) {
+        int64_t value;
+        if (sqlite3_column_type(p, 0) != SQLITE_INTEGER ||
+            sqlite3_column_type(p, 1) != SQLITE_INTEGER ||
+            !multiply(sqlite3_column_int64(p, 0), sqlite3_column_int64(p, 1), &value) ||
+            !add(carrying, value, &carrying))
+            ok = fail(s, "VALUATION_OVERFLOW");
+    }
+    if (ok && rc != SQLITE_DONE)
+        ok = fail(s, sqlite3_errmsg(s->db));
+    sqlite3_finalize(p);
+    if (!ok || !prepare(s, &p, "SELECT coalesce(sum(debit_halalas-credit_halalas),0) "
+                               "FROM journal_lines WHERE company=? "
+                               "AND coalesce(account_code,account_text)='INVENTORY'"))
+        return 0;
+    if (!text(p, 1, company) || sqlite3_step(p) != SQLITE_ROW)
+        ok = fail(s, sqlite3_errmsg(s->db));
+    else if (sqlite3_column_type(p, 0) != SQLITE_INTEGER || sqlite3_column_int64(p, 0) != carrying)
+        ok = fail(s, "INVENTORY_BALANCE_MISMATCH");
+    sqlite3_finalize(p);
+    return ok;
+}
+
+static int post_receipt_valuation(Store *s, const char *company, const char *ref, const char *date,
+                                  int64_t base) {
+    int64_t rounding;
+    if (!receipt_movements(s, company, ref, &rounding) ||
+        !post(s, company, ref, "RECEIPT", date, "INVENTORY", "GRNI", base))
+        return 0;
+    if (rounding != 0) {
+        const char *debit = rounding > 0 ? "INVENTORY" : "VALUATION_ROUNDING";
+        const char *credit = rounding > 0 ? "VALUATION_ROUNDING" : "INVENTORY";
+        if (!post(s, company, ref, "ROUNDING", date, debit, credit,
+                  rounding > 0 ? rounding : -rounding))
+            return 0;
+    }
+    return inventory_matches_journal(s, company);
+}
+
 int purchase_order(Store *s, const char *company, const char *ref, const char *title,
                    const char *date, const PurchaseLine *lines, size_t count) {
     if (!valid(company, 96) || !valid(ref, 96) || !valid(title, 512) || !lines || !count ||
@@ -530,7 +577,7 @@ static int document_write(Store *s, enum Operation kind, const char *company, co
         count > 10000)
         return fail(s, "INVALID_PURCHASE");
     int64_t qty = 0, base_total = 0, variance_total = 0, vat_total = 0, net_total = 0,
-            tolerance = 0, rounding_total = 0;
+            tolerance = 0;
     size_t first_line = 0;
     for (size_t i = 0; i < count; ++i) {
         const PurchaseDocumentLine *l = &lines[i];
@@ -575,20 +622,12 @@ static int document_write(Store *s, enum Operation kind, const char *company, co
             ok = fail(s, "AMOUNT_OVERFLOW");
         clear_line(&l);
     }
-    if (ok && kind == RECEIVE)
-        ok = receipt_movements(s, company, ref, &rounding_total);
     int64_t gross = 0;
     if (ok && !add(net_total, vat_total, &gross))
         ok = fail(s, "AMOUNT_OVERFLOW");
     (void)gross;
     if (ok && kind == RECEIVE)
-        ok = post(s, company, ref, "RECEIPT", date, "INVENTORY", "GRNI", base_total);
-    if (ok && kind == RECEIVE && rounding_total > 0)
-        ok = post(s, company, ref, "ROUNDING", date, "INVENTORY", "VALUATION_ROUNDING",
-                  rounding_total);
-    if (ok && kind == RECEIVE && rounding_total < 0)
-        ok = post(s, company, ref, "ROUNDING", date, "VALUATION_ROUNDING", "INVENTORY",
-                  -rounding_total);
+        ok = post_receipt_valuation(s, company, ref, date, base_total);
     if (ok && kind == INVOICE) {
         ok = post(s, company, ref, "INVOICE", date, "GRNI", "AP", base_total);
         if (ok && variance_total > 0)
@@ -654,12 +693,12 @@ int purchase_set_tolerance(Store *s, const char *company, int64_t halalas) {
     return finish(s, ok);
 }
 int purchase_legacy(Store *s, enum Operation op, const char *company, const char *ref,
-                    const char *details, int64_t qty, int64_t price) {
+                    const char *details, int64_t qty, int64_t price, const char *date) {
     if (op != PURCHASE && op != RECEIVE && op != INVOICE)
         return 1;
     if (op == PURCHASE) {
         PurchaseLine line = {1, ref, details, qty, price, "zero"};
-        return metadata(s, company, "PO", ref, NULL, 1, 0) && order_line(s, company, ref, &line);
+        return metadata(s, company, "PO", ref, date, 1, 0) && order_line(s, company, ref, &line);
     }
     LineState l;
     if (!line_read(s, company, details, 1, &l))
@@ -669,10 +708,14 @@ int purchase_legacy(Store *s, enum Operation op, const char *company, const char
     if (op == INVOICE && price != l.price)
         ok = fail(s, "MATCH_FAILED");
     if (ok)
-        ok = metadata(s, company, op == RECEIVE ? "RECEIPT" : "INVOICE", ref, NULL, 1, 0);
-    if (ok && op == RECEIVE)
-        ok = received_line(s, company, ref, details, &d, &l) &&
-             receipt_movements(s, company, ref, NULL);
+        ok = metadata(s, company, op == RECEIVE ? "RECEIPT" : "INVOICE", ref, date, 1, 0);
+    if (ok && op == RECEIVE) {
+        int64_t base;
+        ok = multiply(qty, l.price, &base) || fail(s, "VALUATION_OVERFLOW");
+        if (ok)
+            ok = received_line(s, company, ref, details, &d, &l) &&
+                 post_receipt_valuation(s, company, ref, date, base);
+    }
     if (ok && op == INVOICE) {
         int64_t base, variance, tax;
         ok = invoiced_line(s, company, ref, details, &d, &l, 0, &base, &variance, &tax);
