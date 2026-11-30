@@ -1,0 +1,226 @@
+{
+  "base_commit": "5ee985c87d90303ff5ee058a7fcf885fc937c422",
+  "source_tree": "2f0be8b5a14cd60ed8257a2f374308933c4941a0",
+  "test_tree": "be143d7c43dd58b4b24ed52fe97d09156ac9fb94",
+  "linux_toolchain": {
+    "cmake": "4.4.5",
+    "gcc": "14.2.0",
+    "sqlite": "3.46.1",
+    "pdfium_archive_sha256": "b4766a6bf2856efbcc6c3cc7d6ae9022bdc6bb36ddc1acdd92d1f1873f773f4b"
+  },
+  "commands": [
+    "cmake -S . -B build-linux",
+    "cmake --build build-linux",
+    "ctest --test-dir build-linux -V"
+  ],
+  "baseline": {
+    "configure": 0,
+    "build": 0,
+    "ctest": 0,
+    "tests": {
+      "store": "Passed",
+      "recovery": "Passed",
+      "order": "Passed",
+      "pdf": "Passed"
+    },
+    "elapsed_ctest_s": 0.38,
+    "environment_retry": {
+      "command": "cmake --build build-linux",
+      "exit": 2,
+      "reason": "The extracted SQLite development prefix initially resolved the static archive. Linking its matching shared object and configuring a fresh build directory resolved the linker errors."
+    }
+  },
+  "after": {
+    "configure": 0,
+    "build": 0,
+    "ctest": 0,
+    "tests": {
+      "theme": "Passed",
+      "store": "Passed",
+      "recovery": "Passed",
+      "order": "Passed",
+      "pdf": "Passed",
+      "dashboard": "Passed"
+    },
+    "elapsed_ctest_s": 0.48,
+    "existing_assertions": {
+      "store": 38,
+      "recovery": 58,
+      "order": 45,
+      "pdf": 28
+    }
+  },
+  "theme": {
+    "pairs": [
+      {
+        "foreground": "#FFFFFF",
+        "background": "#0B1626",
+        "ratio": 18.1507,
+        "floor": 4.5
+      },
+      {
+        "foreground": "#C9D4E3",
+        "background": "#0B1626",
+        "ratio": 12.1092,
+        "floor": 4.5
+      },
+      {
+        "foreground": "#101828",
+        "background": "#F4F7FB",
+        "ratio": 16.5161,
+        "floor": 4.5
+      },
+      {
+        "foreground": "#101828",
+        "background": "#FFFFFF",
+        "ratio": 17.7466,
+        "floor": 4.5
+      },
+      {
+        "foreground": "#5D6B7E",
+        "background": "#FFFFFF",
+        "ratio": 5.4267,
+        "floor": 4.5
+      },
+      {
+        "foreground": "#5D6B7E",
+        "background": "#F4F7FB",
+        "ratio": 5.0504,
+        "floor": 4.5
+      },
+      {
+        "foreground": "#FFFFFF",
+        "background": "#1668DC",
+        "ratio": 5.1881,
+        "floor": 4.5
+      },
+      {
+        "foreground": "#1668DC",
+        "background": "#F4F7FB",
+        "ratio": 4.8284,
+        "floor": 4.5
+      },
+      {
+        "foreground": "#166534",
+        "background": "#DCFCE7",
+        "ratio": 6.4924,
+        "floor": 4.5
+      },
+      {
+        "foreground": "#92400E",
+        "background": "#FEF3C7",
+        "ratio": 6.3672,
+        "floor": 4.5
+      },
+      {
+        "foreground": "#B91C1C",
+        "background": "#FEE2E2",
+        "ratio": 5.2965,
+        "floor": 4.5
+      },
+      {
+        "foreground": "#101828",
+        "background": "#FFF7E0",
+        "ratio": 16.5911,
+        "floor": 4.5
+      },
+      {
+        "foreground": "#1D7AEC",
+        "background": "#FFFFFF",
+        "ratio": 4.1607,
+        "floor": 3.0
+      },
+      {
+        "foreground": "#0E9DB8",
+        "background": "#FFFFFF",
+        "ratio": 3.2142,
+        "floor": 3.0
+      },
+      {
+        "foreground": "#7C3AED",
+        "background": "#FFFFFF",
+        "ratio": 5.6986,
+        "floor": 4.5
+      },
+      {
+        "foreground": "#D97706",
+        "background": "#FFFFFF",
+        "ratio": 3.1858,
+        "floor": 3.0
+      },
+      {
+        "foreground": "#64748B",
+        "background": "#FFFFFF",
+        "ratio": 4.7588,
+        "floor": 4.5
+      }
+    ],
+    "spacing_grid_px": 4,
+    "border_px": 1,
+    "focus_px": 1,
+    "hover_px": 1
+  },
+  "money": {
+    "command": "rg -n '\\b(float|double)\\b|sqlite3_(bind|column)_double\\b' src/store.[ch] src/order.[ch] src/recovery.[ch] src/orderwin.c src/win.c src/dashboard_query.c",
+    "matches": 0,
+    "rg_exit": 1,
+    "gate_exit": 0,
+    "storage": "signed int64 halalas",
+    "journal_update_rejected": true,
+    "journal_delete_rejected": true,
+    "order_statement_sha256": "80e20e5a8f05d99087fdecd69d204a42f698aa2584962bb26603e022d897efc2"
+  },
+  "network": {
+    "environment": "QEMU TCG x86_64 Linux 6.18.60-0-virt, no NIC; strace 6.13",
+    "host_ptrace_probe": "PTRACE_TRACEME returned EPERM on the outer host",
+    "raw": "arch01-network.txt",
+    "raw_sha256": "cd4b8eb9a96b563bc8af79ed9bb9a8e3b40c30faed20aa357619d091aa2ccb0c",
+    "commands": {
+      "witness": {
+        "exit": 0,
+        "network_syscalls": 1
+      },
+      "store": {
+        "exit": 0,
+        "network_syscalls": 0
+      },
+      "order": {
+        "exit": 0,
+        "network_syscalls": 0
+      },
+      "recovery": {
+        "exit": 0,
+        "network_syscalls": 0
+      },
+      "dashboard": {
+        "exit": 0,
+        "network_syscalls": 0
+      },
+      "pdf-core": {
+        "exit": 0,
+        "network_syscalls": 0
+      },
+      "pdf-inspect": {
+        "exit": 0,
+        "network_syscalls": 0
+      }
+    }
+  },
+  "mingw_syntax": {
+    "command": "x86_64-w64-mingw32-gcc -std=c11 -Wall -Wextra -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0A00 -DWIN32_LEAN_AND_MEAN -DNOMINMAX -I$WINDOWS_SDK_INCLUDE -I.deps/linux/include -fsyntax-only src/*.c",
+    "source_files": 15,
+    "exit": 0,
+    "warnings": [
+      "src/inspect.c:85 unused argc",
+      "src/inspect.c:85 unused argv"
+    ]
+  },
+  "windows_acceptance": {
+    "status_at_linux_verification": "UNVERIFIED",
+    "cold_start_ms": null,
+    "working_set_bytes": null,
+    "nativeerp_sha256": null,
+    "pdfium_dll_sha256": null
+  },
+  "competitor_measurements": null
+}

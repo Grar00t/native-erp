@@ -1,62 +1,59 @@
 # Native ERP
 
-Windows desktop application for company records, purchasing, journal entries and local document work. Application sources are C11. The GUI uses Win32, the Windows SQLite library, WIC and PDFium. The default workspace starts empty.
+C11 desktop application for Windows x64. The GUI uses Win32, winsqlite3, WIC and PDFium.
 
-## Run on Windows x64
+## Open a workspace
 
-Extract the entire release archive and run `NativeERP.exe`. Keep `pdfium.dll` alongside it. On first launch, enter a company code and name, then click **Create company**. Arabic is the initial language. Use **English** to switch the entire view.
+Run `NativeERP.exe` with `pdfium.dll` in the same directory. The release also includes the optional `pdf-inspect.exe` command-line tool.
 
-1. Register a contract with a unique reference, title and value in SAR halalas. A contract moves from draft to active to closed.
-2. Create a purchase order with a description, quantity and unit price. Post one or more goods receipts against its reference. An invoice must have the order's unit price and fit the unbilled received quantity. Each order in this release has one line.
-3. Post a two-account journal entry with two different account codes and one positive amount. Each side receives the same amount. Posted entries reject update and delete. Account codes are free text. Matching an invoice does not automatically post a journal.
-4. Use **Ctrl+K** to search the selected company. A register filter narrows results. The status line shows returned and total counts. “All records” includes financial and operational records. History has its own filter. Arabic search is literal; ASCII letters are case-insensitive.
-5. **Documents → PDF workspace** opens the page viewer and text-object inspector. Open, search, select, edit within the supported font set, save a new copy, extract UTF-8, reorder, extract, merge, rotate and print the current page. A page can be exported to PNG at 150 DPI.
-6. **Documents → Process image** decodes the first frame of a local file, crops, mirrors, rotates, resizes with aspect ratio preserved and writes JPEG, PNG, BMP or GIF. JPEG byte limits use decimal kilobytes. The encoder tests quality levels from 95 to 5 in steps of five and checks the actual bytes at each step. An unmet limit returns an error with the requested dimensions preserved.
-7. **Support** opens Windows Quick Assist. **Support → Windows Remote Assistance** opens Windows' invitation workflow. For a configured Windows endpoint, **Support → Remote Desktop (RDP)** accepts a host and port and opens the system client with a credential prompt. This can use a LAN. ERP stays open. The Windows provider owns consent, screen transmission, remote input and session termination. Internet connectivity is required for Quick Assist.
+The first launch opens an empty Arabic dashboard. **إنشاء شركة** opens the company form. **English** switches the shell, menus and tools to English. The language preference is stored in the workspace directory.
 
-## Purchase order reconciliation
+- The seven cards count companies, contracts, purchase orders, receipts, supplier invoices, journal entries and events across the open database.
+- The register and chart use the company selected in the header. The chart groups contracts, orders, receipts, invoices and journal entries. History has its own register filter.
+- **Ctrl+K** focuses the search field. Search matches references, descriptions and states. Arabic matching is literal and ASCII matching is case-insensitive. The status line gives the displayed and matching counts, with up to 500 rows displayed.
+- **Transactions** opens the existing posting form. Contracts move from draft to active to closed. An order has one line. Receipts cannot exceed its remaining quantity. Invoices use its unit price and the received, unbilled quantity.
+- Journal postings require two different account codes and a positive amount. Posted entries reject updates and deletes. Amounts use signed 64-bit SAR halalas. Invoicing and journal posting are separate operations.
+- **Purchasing → Order reconciliation** opens the order statement. Double-clicking an order, receipt or invoice opens its order. Preparing a receipt or invoice fills the form for review. **Save JSON** creates a new file and displays the SHA-256 of its exact UTF-8 bytes. [Purchasing guide](docs/purchasing-ar.md)
 
-Select the company, then **Purchasing → Order reconciliation**. Enter the order reference, or double-click an order, receipt or supplier invoice in the main register. The statement shows the linked documents, ordered, received and invoiced quantities, remaining receipts and received units available to invoice. **Prepare receipt** and **Prepare invoice** fill the posting form. Enter a new document reference before posting. The database checks the current balance and unit price at posting time.
+## Storage and recovery
 
-**Save JSON** writes the displayed statement to a new file. The SHA-256 field covers those exact bytes. Review the order again to see subsequent postings. The format is independent of the display language. Integer quantities and SAR halala prices are decimal strings. The statement groups receipts and invoices under the current single-line purchase order. The Arabic guide compares purchase workflows in five ERP systems and describes the export fields. [Purchasing comparison and report](docs/purchasing-ar.md)
+The default database is `%LOCALAPPDATA%\NativeERP\records.sqlite3`. Set `NATIVE_ERP_WORKSPACE` to change the directory. **Workspace → Open existing workspace** opens the selected database in a separate window.
 
-## Storage and scope
-
-The default database lives in `%LOCALAPPDATA%\NativeERP\records.sqlite3`. Set `NATIVE_ERP_WORKSPACE` to select a different default directory. **Workspace → Open existing workspace** opens a selected database in a separate window with its path in the title.
-
-### Back up and recover company records
-
-1. In **Workspace → Back up workspace**, choose a new local filename and select **Save backup**. The app takes a snapshot of committed transactions while the workspace is open. It verifies the copy before the destination appears.
-2. In **Workspace → Restore workspace**, select the backup. **Verify source** displays counts for companies, contracts, orders, receipts, invoices, journal entries and events. Choose a fresh destination and select **Restore to new file**. Existing files and names with SQLite journal sidecars are refused.
-3. Select **Open restored file** and continue work in that window. Subsequent launches can select the file from **Open existing workspace** or specify it explicitly:
+1. **Back up workspace** takes a snapshot of committed transactions and verifies it before publishing the new file.
+2. **Restore workspace → Verify source** checks schema v1, integrity, foreign keys, quantities and invoice prices. It displays the seven register counts.
+3. **Restore to new file** requires an unused local destination without SQLite sidecars. **Open restored file** opens that copy.
 
 ```powershell
+.\NativeERP.exe --recover
 .\NativeERP.exe --workspace-file "D:\ERP\Recovered records.sqlite3"
 ```
 
-If the default workspace cannot open, recovery opens automatically. To start recovery directly, run `NativeERP.exe --recover`. The source and destination must be files on a local filesystem. Recovery uses the current v1 schema, including its original tables, indexes and triggers, checks SQLite integrity and foreign keys, then checks ordered, received and invoiced quantities and invoice unit prices. It accepts databases created by the 0.1.0 release. Use a unique backup filename for each snapshot.
+A damaged default opens recovery. Backups contain the seven database registers. Copy external documents, images and language preferences separately. The database is unencrypted and uses Windows file permissions.
 
-The backup contains the seven database registers. PDFs and images opened from disk, language preferences and external files require separate copies. The SQLite file is unencrypted. Any account with read access to the backup can read its records.
+## Documents and support
 
-This is a single-Windows-user workspace with multiple companies. Company filtering is a data-model boundary. Whoever can write the database file controls its contents. Enterprise login, RBAC, server-enforced isolation, branch permissions and a PostgreSQL service are outstanding. The financial register currently uses SAR with two decimal places. The app stores fixed-point amounts as signed 64-bit integers.
+- **PDF workspace** opens local PDFs up to 256 MiB. Inspect top-level text objects, search page text, rotate, merge, reorder, extract, print or export a page to PNG at 150 DPI. Edits save to a new copy. Standard-font replacement supports printable ASCII in Helvetica, Courier and Times-Roman. Other fonts use characters present in the selected object. Arabic extraction depends on the source mapping. Arabic shaping for replacement, OCR, passwords and signature preservation are unsupported.
+- **Process image** decodes the first WIC frame. Crop, flip, rotate or resize and save JPEG, PNG, BMP or GIF. Output width is capped at 16,000 px. Resized output is capped at 16,000 px high and 64,000,000 pixels. JPEG limits use 1,000-byte kB. Quality runs from 95 down to 5 in steps of 5. An unmet byte limit returns an error.
+- **Support** opens a user-selected Windows provider. Quick Assist uses the internet. Remote Desktop prompts for credentials and can use a LAN. The existing Windows Remote Assistance invitation command is also available.
 
-PDF processing is local. Object inspection covers top-level text objects. Full-page text search also uses PDFium's text page API. Replacement supports printable ASCII in Helvetica, Courier and Times-Roman. With other fonts it only attempts characters already present in the selected object. It checks the resulting bounding box. Output is reopened and the object text is verified. Arabic text extraction depends on mappings in the input PDF. Editable Arabic shaping, password entry, OCR and signature preservation are outside this release. New page collections import page contents; bookmarks, forms and digital signatures require separate handling. A raster-only page remains viewable and yields zero text objects. PDF input limit is 256 MiB.
+## Build and verify
 
-## Build
-
-Use Visual Studio 2022 with Desktop development with C++, the Windows SDK and CMake. Run PowerShell in the checkout.
+On Windows x64, use Visual Studio 2022 Desktop development with C++, the Windows SDK, CMake and PowerShell.
 
 ```powershell
 .\scripts\Build.ps1
 .\build-win\Release\NativeERP.exe
+.\scripts\Verify-Dashboard.ps1 -Evidence .\build-win\acceptance
 ```
 
-The build verifies the pinned SHA-256 of the PDFium x64 archive before extraction. After caching it in `.deps`, `Build.ps1 -Offline` runs without a package download. No AI model, web view, Python or .NET application host is required to run the product. The Windows desktop acceptance script uses PowerShell independently of the executable.
+`Build.ps1 -Offline` uses the cached, hash-checked Windows PDFium archive in `.deps`. The acceptance command builds, tests the two-file GUI payload in a fresh directory, and writes exit codes, binary digests, paint timing, working set and screenshots.
 
-For Linux verification of the common C11 components, install CMake, a C compiler and the SQLite development package. Extract the pinned Linux PDFium bundle to `.deps/linux`. Run `cmake -S . -B build-linux`, `cmake --build build-linux`, then `ctest --test-dir build-linux -V`. The GUI targets Windows. `pdf-inspect FILE.pdf` reports page and top-level text-object counts on either platform. Add a one-based page number to list its objects. Add the page number, zero-based object index, ASCII replacement and a new output path to replace one object.
+On Linux, install a C11 compiler, CMake and the SQLite development package. Verify the pinned Linux PDFium archive and extract it under `.deps/linux`. [Bundle hashes and verification conditions](docs/verification.md)
 
-## Evidence
+```sh
+cmake -S . -B build-linux
+cmake --build build-linux
+ctest --test-dir build-linux -V
+```
 
-[Arabic design and requirements review](docs/review-ar.md) · [Image and PDF coverage](docs/tools.tsv) · [Verification](docs/verification.md)
-
-Keep release binaries, private company data and test workspaces out of Git. Package creation runs the acceptance checks and writes a receipt from their exit codes and the packaged binaries.
+[Linux dashboard receipt](docs/evidence/arch01-linux.json) · [Network syscall trace](docs/evidence/arch01-network.txt) · [Image and PDF limits](docs/tools.tsv) · [Earlier desktop receipt](docs/evidence/acceptance.json)
