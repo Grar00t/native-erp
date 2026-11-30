@@ -91,3 +91,13 @@ if(BUILD_TESTING)
    -Dsource=${CMAKE_SOURCE_DIR} -P ${CMAKE_SOURCE_DIR}/tests/run-business.cmake)
  endforeach()
 endif()
+
+# Keep documentation gates independently runnable from the product regression suite.
+set(docs_build "${CMAKE_BINARY_DIR}/doc-gates")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS tests/docs/CMakeLists.txt)
+execute_process(COMMAND "${CMAKE_COMMAND}" -S "${CMAKE_SOURCE_DIR}/tests/docs" -B "${docs_build}"
+ COMMAND_ERROR_IS_FATAL ANY)
+add_custom_target(check-docs ALL
+ COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${docs_build}" --output-on-failure --no-tests=error
+ VERBATIM)
+add_dependencies(records check-docs)
