@@ -77,3 +77,11 @@ pdf_runtime(pdf-inspect)
 if(WIN32)
  target_link_libraries(pdf-inspect PRIVATE shell32)
 endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND BUILD_TESTING)
+ add_library(net_shim SHARED tests/net_shim.c)
+ target_link_libraries(net_shim PRIVATE ${CMAKE_DL_LIBS})
+ add_executable(net_witness tests/net_witness.c)
+ add_test(NAME offline COMMAND sh "${CMAKE_SOURCE_DIR}/tests/net_check.sh"
+  $<TARGET_FILE:net_shim> $<TARGET_FILE:net_witness> $<TARGET_FILE:pdf-inspect>
+  $<TARGET_FILE:pdf_test> $<TARGET_FILE:store_test> $<TARGET_FILE:order_test> $<TARGET_FILE:recovery_test>)
+endif()
