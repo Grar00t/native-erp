@@ -402,10 +402,16 @@ try{
     Cmd $h 20
     Transaction $h 6 'INV-2' 'PO-4' '2' '125'
     Cmd $h 20
-    Check ((State $h) -eq 4) 'contract, order, receipt and invoice posted'
+    # Schema v2 posts one INVENTORY/GRNI journal for the receipt in this fixture.
+    $versionHeader=Join-Path $source 'src/store_migrate.h'
+    $hasReceiptJournal=(Test-Path $versionHeader) -and ([IO.File]::ReadAllText($versionHeader) -match '#define\s+STORE_SCHEMA_VERSION\s+2\b')
+    $journalCount=if($hasReceiptJournal){1}else{0}
+    $registerCount=4+$journalCount
+    Check ((State $h) -eq $registerCount) 'register includes all posted documents and journals'
     Cmd $h 70
     Check ([ErpUi]::IsWindowVisible((Item $h 408)) -and (Msg (Item $h 408) 4100 0 0) -eq 5) 'dashboard shows five grouped activity references'
-    Check ((ControlText $h 21) -like '5 of 5 references*4 of 4 register records') 'preview and register counts reflect their displayed units'
+    Check ((ControlText $h 405) -match (" "+$journalCount+'$')) 'workspace ledger count'
+    Check ((ControlText $h 21) -like "5 of 5 references*$registerCount of $registerCount register records") 'preview and register counts reflect their displayed units'
     Capture $h 'dashboard-populated-en.png'
     Cmd $h 32
     $h=AppWindow 'NativeERP.Main'
@@ -434,7 +440,7 @@ try{
     Fill $view 301 'PO-4'
     Cmd $view 302
     Cmd $view 307
-    Check ((ControlText $h 41) -eq 'PO-4' -and (ControlText $h 42) -eq '1' -and (ControlText $h 40) -eq '' -and (State $h) -eq 4) 'prepare receipt without posting'
+    Check ((ControlText $h 41) -eq 'PO-4' -and (ControlText $h 42) -eq '1' -and (ControlText $h 40) -eq '' -and (State $h) -eq $registerCount) 'prepare receipt without posting'
     Transaction $h 5 '' '' '' ''
     $null=Msg (Item $h 13) 334 3 0
     Cmd $h (65536+13)
@@ -514,7 +520,7 @@ try{
     if(!$child){throw 'Restored workspace window did not open'}
     $proc=$child
     $h=AppWindow 'NativeERP.Main'
-    Check ((State $h) -eq 4) 'reopened restored register'
+    Check ((State $h) -eq $registerCount) 'reopened restored register'
     Transaction $h 6 'INV-OVER' 'PO-4' '2' '125'
     $null=[ErpUi]::Post($h,273,[IntPtr]20,[IntPtr]::Zero)
     $denied=AppWindow '#32770'
@@ -523,14 +529,14 @@ try{
     $null=Msg $denied 16 0 0
     for($i=0;$i -lt 50 -and ![ErpUi]::IsWindowEnabled($h);$i++){Start-Sleep -Milliseconds 100}
     if(![ErpUi]::IsWindowEnabled($h)){throw 'The invoice dialog did not dismiss'}
-    Check ((State $h) -eq 4) 'rejected invoice leaves register unchanged'
+    Check ((State $h) -eq $registerCount) 'rejected invoice leaves register unchanged'
     Transaction $h 6 '' '' '' ''
     $view=OpenOrder $h 'PO-4'
     Cmd $view 308
-    Check ((ControlText $h 40) -eq '' -and (ControlText $h 41) -eq 'PO-4' -and (ControlText $h 42) -eq '1' -and (ControlText $h 43) -eq '125' -and (State $h) -eq 4) 'prepare matched invoice from a restored order'
+    Check ((ControlText $h 40) -eq '' -and (ControlText $h 41) -eq 'PO-4' -and (ControlText $h 42) -eq '1' -and (ControlText $h 43) -eq '125' -and (State $h) -eq $registerCount) 'prepare matched invoice from a restored order'
     Fill $h 40 'INV-LAST'
     Cmd $h 20
-    Check ((State $h) -eq 5) 'remaining unit posted on restored order'
+    Check ((State $h) -eq ($registerCount+1)) 'remaining unit posted on restored order'
     $view=OpenOrder $h 'PO-4'
     Check ((ControlText $view 314) -eq '0' -and (ControlText $view 313) -eq '1' -and ![ErpUi]::IsWindowEnabled((Item $view 308)) -and (ControlText $view 305) -cne $reportHash) 'posting updates the digest and exhausts the invoice balance'
     $null=Msg $view 16 0 0

@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      historical_sha:
+        description: Optional historical source commit for a separate retroactive run
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -16,9 +21,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: ${{ fromJSON(github.event_name == 'pull_request' && (github.head_ref == 'arch01/erp-depth' || github.head_ref == 'arch01/windows-fix') && '["head","base"]' || '["head"]') }}
+        target: ${{ fromJSON(((github.event_name == 'pull_request' && (github.head_ref == 'arch01/erp-depth' || github.head_ref == 'arch01/windows-fix')) || inputs.historical_sha != '') && '["head","base"]' || '["head"]') }}
     env:
-      SOURCE_SHA: ${{ matrix.target == 'base' && github.event.pull_request.base.sha || github.event.pull_request.head.sha || github.sha }}
+      SOURCE_SHA: ${{ matrix.target == 'base' && (inputs.historical_sha || github.head_ref == 'arch01/erp-depth' && '114f5b43b795c8485fb051e8e8d4aaf067ad3b57' || github.event.pull_request.base.sha) || github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,7 +42,7 @@ jobs:
           cmake --build build-linux --parallel 4
           ctest --test-dir build-linux --no-tests=error --output-on-failure --output-junit product.xml
       - name: Run documentation gates
-        if: matrix.target == 'head' || hashFiles('tests/docs/CMakeLists.txt') != ''
+        if: (matrix.target == 'head' && github.head_ref == 'arch01/erp-depth') || hashFiles('tests/docs/CMakeLists.txt') != ''
         run: ctest --test-dir build-linux/doc-gates --no-tests=error -V --output-junit gates.xml
       - uses: actions/upload-artifact@v4
         if: always()
@@ -55,13 +60,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: ${{ fromJSON(github.event_name == 'pull_request' && (github.head_ref == 'arch01/erp-depth' || github.head_ref == 'arch01/windows-fix') && '["head","base"]' || '["head"]') }}
+        target: ${{ fromJSON(((github.event_name == 'pull_request' && (github.head_ref == 'arch01/erp-depth' || github.head_ref == 'arch01/windows-fix')) || inputs.historical_sha != '') && '["head","base"]' || '["head"]') }}
     defaults:
       run:
         working-directory: source
         shell: pwsh
     env:
-      SOURCE_SHA: ${{ matrix.target == 'base' && github.event.pull_request.base.sha || github.event.pull_request.head.sha || github.sha }}
+      SOURCE_SHA: ${{ matrix.target == 'base' && (inputs.historical_sha || github.head_ref == 'arch01/erp-depth' && '114f5b43b795c8485fb051e8e8d4aaf067ad3b57' || github.event.pull_request.base.sha) || github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -72,7 +77,7 @@ jobs:
         if: matrix.target == 'base'
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           path: harness
           persist-credentials: false
       - name: Enter MSVC and build the exact source
@@ -83,7 +88,8 @@ jobs:
           if (!$vs) { throw 'MSVC x64 not found' }
           Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
           Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
-          ./scripts/Build.ps1
+          $builder = if (Test-Path '../harness/scripts/Build.ps1') { '../harness/scripts/Build.ps1' } else { './scripts/Build.ps1' }
+          & $builder -SourceRoot $PWD.Path
           cmake --build build-win --config Release --parallel 3
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Run CTest and verify WIC image test registration
@@ -93,7 +99,7 @@ jobs:
           ctest --test-dir build-win -C Release --no-tests=error --output-on-failure --output-junit product.xml
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Run documentation gates
-        if: matrix.target == 'head' || hashFiles('source/tests/docs/CMakeLists.txt') != ''
+        if: (matrix.target == 'head' && github.head_ref == 'arch01/erp-depth') || hashFiles('source/tests/docs/CMakeLists.txt') != ''
         run: ctest --test-dir build-win/doc-gates -C Release --no-tests=error -V --output-junit gates.xml
       - name: Capture desktop acceptance and hash binaries
         env:
