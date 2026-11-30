@@ -1,0 +1,144 @@
+UpdateCTestConfiguration  from :/workspace/scratch/dd5685e4a7ec/native-erp/build-linux/DartConfiguration.tcl
+Parse Config file:/workspace/scratch/dd5685e4a7ec/native-erp/build-linux/DartConfiguration.tcl
+Test project /workspace/scratch/dd5685e4a7ec/native-erp/build-linux
+Constructing a list of tests
+Done constructing a list of tests
+Updating test list for fixtures
+Added 0 tests to meet fixture requirements
+Checking test dependency graph...
+Checking test dependency graph end
+test 1
+      Start  1: theme
+
+1: Test command: /workspace/scratch/dd5685e4a7ec/native-erp/build-linux/theme_test
+1: Working Directory: /workspace/scratch/dd5685e4a7ec/native-erp/build-linux
+1: Test timeout computed to be: 1500
+1: CHROME_TEXT #FFFFFF / CHROME #0B1626 18.1507 floor 4.5
+1: RAIL_IDLE #C9D4E3 / CHROME #0B1626 12.1092 floor 4.5
+1: INK #101828 / CANVAS #F4F7FB 16.5161 floor 4.5
+1: INK #101828 / CARD #FFFFFF 17.7466 floor 4.5
+1: INK2 #5D6B7E / CARD #FFFFFF 5.4267 floor 4.5
+1: INK2 #5D6B7E / CANVAS #F4F7FB 5.0504 floor 4.5
+1: CHROME_TEXT #FFFFFF / ACCENT #1668DC 5.1881 floor 4.5
+1: ACCENT #1668DC / CANVAS #F4F7FB 4.8284 floor 4.5
+1: PILL_OK_TEXT #166534 / PILL_OK_BG #DCFCE7 6.4924 floor 4.5
+1: PILL_WARN_TEXT #92400E / PILL_WARN_BG #FEF3C7 6.3672 floor 4.5
+1: PILL_BAD_TEXT #B91C1C / PILL_BAD_BG #FEE2E2 5.2965 floor 4.5
+1: INK #101828 / KPI_PENDING_BG #FFF7E0 16.5911 floor 4.5
+1: AZURE_REF #1D7AEC / CARD #FFFFFF 4.1607 floor 3.0
+1: CHART_CYAN #0E9DB8 / CARD #FFFFFF 3.2142 floor 3.0
+1: CHART_PURPLE #7C3AED / CARD #FFFFFF 5.6986 floor 4.5
+1: CHART_AMBER #D97706 / CARD #FFFFFF 3.1858 floor 3.0
+1: CHART_SLATE #64748B / CARD #FFFFFF 4.7588 floor 4.5
+ 1/14 Test  #1: theme ............................   Passed    0.00 sec
+test 2
+      Start  2: store
+
+2: Test command: /workspace/scratch/aea5138efc74/tokens.ju1FxfxS/check-tools/python/cmake/data/bin/cmake "-Dkind=store" "-Dprogram=/workspace/scratch/dd5685e4a7ec/native-erp/build-linux/store_test" "-P" "/workspace/scratch/dd5685e4a7ec/native-erp/tests/run.cmake"
+2: Working Directory: /workspace/scratch/dd5685e4a7ec/native-erp/build-linux
+2: Test timeout computed to be: 1500
+2: store assertions passed
+2: assertions=38
+ 2/14 Test  #2: store ............................   Passed    0.07 sec
+test 3
+      Start  3: recovery
+
+3: Test command: /workspace/scratch/aea5138efc74/tokens.ju1FxfxS/check-tools/python/cmake/data/bin/cmake "-Dkind=recovery" "-Dprogram=/workspace/scratch/dd5685e4a7ec/native-erp/build-linux/recovery_test" "-P" "/workspace/scratch/dd5685e4a7ec/native-erp/tests/run.cmake"
+3: Working Directory: /workspace/scratch/dd5685e4a7ec/native-erp/build-linux
+3: Test timeout computed to be: 1500
+3: PASS 58 recovery checks
+ 3/14 Test  #3: recovery .........................   Passed    0.24 sec
+test 4
+      Start  4: order
+
+4: Test command: /workspace/scratch/aea5138efc74/tokens.ju1FxfxS/check-tools/python/cmake/data/bin/cmake "-Dkind=order" "-Dprogram=/workspace/scratch/dd5685e4a7ec/native-erp/build-linux/order_test" "-P" "/workspace/scratch/dd5685e4a7ec/native-erp/tests/run.cmake"
+4: Working Directory: /workspace/scratch/dd5685e4a7ec/native-erp/build-linux
+4: Test timeout computed to be: 1500
+4: order assertions=45
+4: -- Order JSON SHA-256 80e20e5a8f05d99087fdecd69d204a42f698aa2584962bb26603e022d897efc2
+ 4/14 Test  #4: order ............................   Passed    0.44 sec
+test 5
+      Start  5: pdf
+
+5: Test command: /workspace/scratch/aea5138efc74/tokens.ju1FxfxS/check-tools/python/cmake/data/bin/cmake "-Dkind=pdf" "-Dprogram=/workspace/scratch/dd5685e4a7ec/native-erp/build-linux/pdf_test" "-P" "/workspace/scratch/dd5685e4a7ec/native-erp/tests/run.cmake"
+5: Working Directory: /workspace/scratch/dd5685e4a7ec/native-erp/build-linux
+5: Test timeout computed to be: 1500
+5: PDF assertions=28 rendered_nonwhite_pixels=2500
+ 5/14 Test  #5: pdf ..............................   Passed    0.04 sec
+test 6
+      Start  6: dashboard
+
+6: Test command: /workspace/scratch/aea5138efc74/tokens.ju1FxfxS/check-tools/python/cmake/data/bin/cmake "-Dkind=dashboard" "-Dprogram=/workspace/scratch/dd5685e4a7ec/native-erp/build-linux/dashboard_test" "-P" "/workspace/scratch/dd5685e4a7ec/native-erp/tests/run.cmake"
+6: Working Directory: /workspace/scratch/dd5685e4a7ec/native-erp/build-linux
+6: Test timeout computed to be: 1500
+6: dashboard: empty, populated, company scope, query failure
+ 6/14 Test  #6: dashboard ........................   Passed    0.05 sec
+test 7
+      Start  7: migrate_v1_v2_test
+
+7: Test command: /workspace/scratch/aea5138efc74/tokens.ju1FxfxS/check-tools/python/cmake/data/bin/cmake "-Dkind=migrate_v1_v2" "-Dprogram=/workspace/scratch/dd5685e4a7ec/native-erp/build-linux/migrate_v1_v2_test" "-Dpython=/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3.12" "-Dsource=/workspace/scratch/dd5685e4a7ec/native-erp" "-P" "/workspace/scratch/dd5685e4a7ec/native-erp/tests/run-business.cmake"
+7: Working Directory: /workspace/scratch/dd5685e4a7ec/native-erp/build-linux
+7: Test timeout computed to be: 1500
+7: PASS 35 migration checks: v1 backup, v2 counts, idempotence, recovery, rollback
+ 7/14 Test  #7: migrate_v1_v2_test ...............   Passed    0.27 sec
+test 8
+      Start  8: three_way_match_test
+
+8: Test command: /workspace/scratch/aea5138efc74/tokens.ju1FxfxS/check-tools/python/cmake/data/bin/cmake "-Dkind=three_way_match" "-Dprogram=/workspace/scratch/dd5685e4a7ec/native-erp/build-linux/three_way_match_test" "-Dpython=/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3.12" "-Dsource=/workspace/scratch/dd5685e4a7ec/native-erp" "-P" "/workspace/scratch/dd5685e4a7ec/native-erp/tests/run-business.cmake"
+8: Working Directory: /workspace/scratch/dd5685e4a7ec/native-erp/build-linux
+8: Test timeout computed to be: 1500
+8: three_way_match_test: 35 checks; multiline, partial receipt, over-bill, price drift, tolerance, atomic rollback
+ 8/14 Test  #8: three_way_match_test .............   Passed    0.02 sec
+test 9
+      Start  9: price_variance_test
+
+9: Test command: /workspace/scratch/aea5138efc74/tokens.ju1FxfxS/check-tools/python/cmake/data/bin/cmake "-Dkind=price_variance" "-Dprogram=/workspace/scratch/dd5685e4a7ec/native-erp/build-linux/price_variance_test" "-Dpython=/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3.12" "-Dsource=/workspace/scratch/dd5685e4a7ec/native-erp" "-P" "/workspace/scratch/dd5685e4a7ec/native-erp/tests/run-business.cmake"
+9: Working Directory: /workspace/scratch/dd5685e4a7ec/native-erp/build-linux
+9: Test timeout computed to be: 1500
+9: price_variance_test: 25 checks; signed variance, GRNI, input VAT, exact export digests
+ 9/14 Test  #9: price_variance_test ..............   Passed    0.02 sec
+test 10
+      Start 10: valuation_avg_test
+
+10: Test command: /workspace/scratch/aea5138efc74/tokens.ju1FxfxS/check-tools/python/cmake/data/bin/cmake "-Dkind=valuation_avg" "-Dprogram=/workspace/scratch/dd5685e4a7ec/native-erp/build-linux/valuation_avg_test" "-Dpython=/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3.12" "-Dsource=/workspace/scratch/dd5685e4a7ec/native-erp" "-P" "/workspace/scratch/dd5685e4a7ec/native-erp/tests/run-business.cmake"
+10: Working Directory: /workspace/scratch/dd5685e4a7ec/native-erp/build-linux
+10: Test timeout computed to be: 1500
+10: valuation_avg_test: 48 checks; receipt half-up, company isolation, ledger averages, CSV/JSON SHA-256, overflow rollback
+10/14 Test #10: valuation_avg_test ...............   Passed    0.03 sec
+test 11
+      Start 11: trial_balance_test
+
+11: Test command: /workspace/scratch/aea5138efc74/tokens.ju1FxfxS/check-tools/python/cmake/data/bin/cmake "-Dkind=trial_balance" "-Dprogram=/workspace/scratch/dd5685e4a7ec/native-erp/build-linux/trial_balance_test" "-Dpython=/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3.12" "-Dsource=/workspace/scratch/dd5685e4a7ec/native-erp" "-P" "/workspace/scratch/dd5685e4a7ec/native-erp/tests/run-business.cmake"
+11: Working Directory: /workspace/scratch/dd5685e4a7ec/native-erp/build-linux
+11: Test timeout computed to be: 1500
+11: PASS 93 trial_balance checks; six exact-byte CSV/JSON receipts; source debit == credit
+11/14 Test #11: trial_balance_test ...............   Passed    0.03 sec
+test 12
+      Start 12: period_lock_test
+
+12: Test command: /workspace/scratch/aea5138efc74/tokens.ju1FxfxS/check-tools/python/cmake/data/bin/cmake "-Dkind=period_lock" "-Dprogram=/workspace/scratch/dd5685e4a7ec/native-erp/build-linux/period_lock_test" "-Dpython=/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3.12" "-Dsource=/workspace/scratch/dd5685e4a7ec/native-erp" "-P" "/workspace/scratch/dd5685e4a7ec/native-erp/tests/run-business.cmake"
+12: Working Directory: /workspace/scratch/dd5685e4a7ec/native-erp/build-linux
+12: Test timeout computed to be: 1500
+12: PASS 46 period_lock checks; boundary accepted; v2 backup/restore preserves lock
+12/14 Test #12: period_lock_test .................   Passed    0.16 sec
+test 13
+      Start 13: zatca_tlv_test
+
+13: Test command: /workspace/scratch/aea5138efc74/tokens.ju1FxfxS/check-tools/python/cmake/data/bin/cmake "-Dkind=zatca_tlv" "-Dprogram=/workspace/scratch/dd5685e4a7ec/native-erp/build-linux/zatca_tlv_test" "-Dpython=/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3.12" "-Dsource=/workspace/scratch/dd5685e4a7ec/native-erp" "-P" "/workspace/scratch/dd5685e4a7ec/native-erp/tests/run-business.cmake"
+13: Working Directory: /workspace/scratch/dd5685e4a7ec/native-erp/build-linux
+13: Test timeout computed to be: 1500
+13: PASS 52 ZATCA subset checks: line rounding, TLV, XML bytes, PIH, idempotence, tamper
+13: PASS: 2 XML documents parsed; TLV fields/PIH checked; 4 exact-byte SHA-256 sidecars verified; CSV/JSON parsed
+13/14 Test #13: zatca_tlv_test ...................   Passed    0.13 sec
+test 14
+      Start 14: hash_chain_test
+
+14: Test command: /workspace/scratch/aea5138efc74/tokens.ju1FxfxS/check-tools/python/cmake/data/bin/cmake "-Dkind=hash_chain" "-Dprogram=/workspace/scratch/dd5685e4a7ec/native-erp/build-linux/hash_chain_test" "-Dpython=/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3.12" "-Dsource=/workspace/scratch/dd5685e4a7ec/native-erp" "-P" "/workspace/scratch/dd5685e4a7ec/native-erp/tests/run-business.cmake"
+14: Working Directory: /workspace/scratch/dd5685e4a7ec/native-erp/build-linux
+14: Test timeout computed to be: 1500
+14: hash_chain_test assertions=95; SHA-256 vectors, migration, append-only guards, metadata tamper, XML chain passed
+14/14 Test #14: hash_chain_test ..................   Passed    0.05 sec
+
+100% tests passed out of 14
+
+Total Test time (real) =   1.56 sec
