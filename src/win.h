@@ -10,6 +10,7 @@ extern HFONT ui_font;
 extern HINSTANCE instance;
 #define T(en, arabic) (ar ? (arabic) : (en))
 HWND control(HWND owner, const wchar_t *cls, const wchar_t *text, DWORD style, int id);
+const wchar_t *translated(const char *value);
 wchar_t *widen(const char *text);
 char *utf8(const wchar_t *text);
 char *field(HWND hwnd);
