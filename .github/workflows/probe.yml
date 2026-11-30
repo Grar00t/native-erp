@@ -1,0 +1,19 @@
+name: Actions probe
+on:
+  push:
+    branches: [arch01/ci-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "probe linux sha=$GITHUB_SHA runner=$RUNNER_OS"
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "probe windows sha=$env:GITHUB_SHA runner=$env:RUNNER_OS"
