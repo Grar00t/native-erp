@@ -9,7 +9,7 @@ typedef struct {
 static HWND item(HWND h, const wchar_t *c, const wchar_t *txt, DWORD style, int id, int x, int y,
                  int w, int height) {
     HWND v = control(h, c, txt, style, id);
-    MoveWindow(v, x, y, w, height, TRUE);
+    native_place(v, x, y, w, height);
     return v;
 }
 static void label(HWND h, const wchar_t *txt, int y) {
@@ -75,8 +75,13 @@ static void convert(HWND h, ImageForm *u) {
     notice(h, status);
 }
 static LRESULT CALLBACK iproc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
+    LRESULT paint;
+    if (native_panel_message(m, wp, lp, ar, &paint))
+        return paint;
+
     ImageForm *u = (ImageForm *)GetWindowLongPtrW(h, GWLP_USERDATA);
     if (m == WM_CREATE) {
+        native_caption(h);
         u = calloc(1, sizeof *u);
         if (!u)
             return -1;
@@ -93,6 +98,7 @@ static LRESULT CALLBACK iproc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         u->cap = item(h, L"EDIT", L"", ES_NUMBER | WS_TABSTOP, 4, 256, 104, 180, 28);
         label(h, T(L"Crop (x,y,width,height)", L"القص (x,y,width,height)"), 146);
         u->crop = item(h, L"EDIT", L"", ES_AUTOHSCROLL | WS_TABSTOP, 5, 256, 144, 180, 28);
+        native_field_direction(u->crop, 1, ar);
         label(h, T(L"Clockwise rotation", L"التدوير مع عقارب الساعة"), 188);
         u->turn = item(h, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, 6, 256, 185, 180, 150);
         const wchar_t *angles[] = {L"0°", L"90°", L"180°", L"270°"};
@@ -103,6 +109,7 @@ static LRESULT CALLBACK iproc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
                          BS_AUTOCHECKBOX | WS_TABSTOP, 7, 16, 233, 300, 26);
         item(h, L"BUTTON", T(L"Select image and save copy…", L"اختيار صورة وحفظ نسخة…"), WS_TABSTOP,
              8, 16, 276, 420, 34);
+        native_button(GetDlgItem(h, 8), BTN_PRIMARY, ICON_NONE, 0);
         return 0;
     }
     if (m == WM_COMMAND && LOWORD(wp) == 8 && HIWORD(wp) == BN_CLICKED) {

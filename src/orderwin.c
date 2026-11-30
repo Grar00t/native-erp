@@ -210,12 +210,15 @@ static void create_view(HWND h, View *v) {
     control(h, L"STATIC", label, SS_NOPREFIX | SS_ENDELLIPSIS, COMPANY_LABEL);
     control(h, L"STATIC", T(L"Purchase order reference", L"مرجع أمر الشراء"), 0, REF_LABEL);
     HWND ref = control(h, L"EDIT", L"", ES_AUTOHSCROLL | WS_TABSTOP, REF);
+    native_field_direction(ref, 1, ar);
     SendMessageW(ref, EM_SETLIMITTEXT, 96, 0);
     control(h, L"BUTTON", T(L"Review order", L"عرض الأمر"), BS_DEFPUSHBUTTON | WS_TABSTOP, REVIEW);
     control(h, L"STATIC", L"", SS_ENDELLIPSIS | SS_NOPREFIX, ITEM);
     for (int i = 0; i < 5; ++i) {
         control(h, L"STATIC", labels[i][ar], 0, FIRST_LABEL + i);
-        control(h, L"EDIT", L"", ES_READONLY | ES_AUTOHSCROLL | WS_TABSTOP, ORDERED + i);
+        native_field_direction(
+            control(h, L"EDIT", L"", ES_READONLY | ES_AUTOHSCROLL | WS_TABSTOP, ORDERED + i), 1,
+            ar);
     }
     HWND list = control(h, WC_LISTVIEWW, L"",
                         LVS_REPORT | LVS_OWNERDATA | LVS_SHOWSELALWAYS | WS_TABSTOP, DOCUMENTS);
@@ -228,7 +231,8 @@ static void create_view(HWND h, View *v) {
         ListView_InsertColumn(list, i, &c);
     }
     control(h, L"STATIC", L"SHA-256", 0, HASH_LABEL);
-    control(h, L"EDIT", L"", ES_READONLY | ES_AUTOHSCROLL | WS_TABSTOP, DIGEST);
+    native_field_direction(
+        control(h, L"EDIT", L"", ES_READONLY | ES_AUTOHSCROLL | WS_TABSTOP, DIGEST), 1, ar);
     control(h, L"BUTTON", T(L"Save JSON…", L"حفظ JSON…"), WS_TABSTOP, SAVE);
     control(h, L"BUTTON", T(L"Prepare receipt", L"إعداد استلام"), WS_TABSTOP, NEXT_RECEIPT);
     control(h, L"BUTTON", T(L"Prepare invoice", L"إعداد فاتورة"), WS_TABSTOP, NEXT_INVOICE);
@@ -237,7 +241,7 @@ static void create_view(HWND h, View *v) {
 }
 
 static void place(HWND h, int id, int x, int y, int w, int height) {
-    MoveWindow(GetDlgItem(h, id), x, y, w, height, TRUE);
+    native_place(GetDlgItem(h, id), x, y, w, height);
 }
 static void arrange(HWND h) {
     RECT rect;
@@ -298,8 +302,13 @@ static void show_cell(View *v, NMLVDISPINFOW *msg) {
 }
 
 static LRESULT CALLBACK order_proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
+    LRESULT paint;
+    if (native_panel_message(msg, w, l, ar, &paint))
+        return paint;
+
     View *v = (View *)GetWindowLongPtrW(h, GWLP_USERDATA);
     if (msg == WM_CREATE) {
+        native_caption(h);
         const OpenOrder *args = ((CREATESTRUCTW *)l)->lpCreateParams;
         v = calloc(1, sizeof *v);
         if (!v)
@@ -324,6 +333,25 @@ static LRESULT CALLBACK order_proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         ((MINMAXINFO *)l)->ptMinTrackSize = (POINT){740, 516};
         return 0;
     case WM_NOTIFY:
+        if (((NMHDR *)l)->idFrom == DOCUMENTS && ((NMHDR *)l)->code == NM_CUSTOMDRAW) {
+            NMLVCUSTOMDRAW *d = (NMLVCUSTOMDRAW *)l;
+            if (d->nmcd.dwDrawStage == CDDS_PREPAINT)
+                return CDRF_NOTIFYITEMDRAW;
+            if (d->nmcd.dwDrawStage == CDDS_ITEMPREPAINT)
+                return CDRF_NOTIFYSUBITEMDRAW;
+            if (d->nmcd.dwDrawStage == (CDDS_ITEMPREPAINT | CDDS_SUBITEM) && d->iSubItem > 0) {
+                wchar_t text[513] = L"";
+                NMLVDISPINFOW cell = {0};
+                cell.item.mask = LVIF_TEXT;
+                cell.item.iItem = (int)d->nmcd.dwItemSpec;
+                cell.item.iSubItem = d->iSubItem;
+                cell.item.pszText = text;
+                cell.item.cchTextMax = 513;
+                show_cell(v, &cell);
+                return native_ltr_cell(d->nmcd.hdr.hwndFrom, d, text,
+                                       d->iSubItem == 1 ? DT_LEFT : DT_RIGHT);
+            }
+        }
         if (((NMHDR *)l)->idFrom == DOCUMENTS && ((NMHDR *)l)->code == LVN_GETDISPINFOW)
             show_cell(v, (NMLVDISPINFOW *)l);
         return 0;

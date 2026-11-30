@@ -54,21 +54,27 @@ static void connect_rdp(HWND window) {
     DestroyWindow(window);
 }
 static LRESULT CALLBACK remote_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    LRESULT paint;
+    if (native_panel_message(m, w, l, ar, &paint))
+        return paint;
+
     if (m == WM_CREATE) {
+        native_caption(h);
         HWND label = control(
             h, L"STATIC", T(L"Computer name or IPv4 address", L"اسم الجهاز أو عنوان IPv4"), 0, 0);
-        MoveWindow(label, 16, 18, 410, 24, TRUE);
+        native_place(label, 16, 18, 410, 24);
         HWND host = control(h, L"EDIT", L"", ES_AUTOHSCROLL | WS_TABSTOP, 101);
-        MoveWindow(host, 16, 46, 410, 30, TRUE);
+        native_place(host, 16, 46, 410, 30);
+        native_field_direction(host, 1, ar);
         SendMessageW(host, EM_SETLIMITTEXT, 253, 0);
         label = control(h, L"STATIC", T(L"Port", L"المنفذ"), 0, 0);
-        MoveWindow(label, 16, 91, 130, 24, TRUE);
+        native_place(label, 16, 91, 130, 24);
         HWND port = control(h, L"EDIT", L"3389", ES_NUMBER | WS_TABSTOP, 102);
-        MoveWindow(port, 150, 88, 110, 28, TRUE);
+        native_place(port, 150, 88, 110, 28);
         SendMessageW(port, EM_SETLIMITTEXT, 5, 0);
         HWND button = control(h, L"BUTTON", T(L"Open RDP connection", L"فتح اتصال RDP"),
                               WS_TABSTOP | BS_DEFPUSHBUTTON, 103);
-        MoveWindow(button, 16, 136, 410, 33, TRUE);
+        native_place(button, 16, 136, 410, 33);
         return 0;
     }
     if (m == WM_COMMAND && LOWORD(w) == 103) {
