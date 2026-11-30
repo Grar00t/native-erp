@@ -1,0 +1,32 @@
+name: Dashboard Windows acceptance
+on:
+  push:
+    branches:
+      - arch01/dashboard-restyle
+  pull_request:
+    branches:
+      - main
+concurrency:
+  group: dashboard-${{ github.event.pull_request.head.sha || github.sha }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  desktop:
+    if: github.event_name == 'push' || github.head_ref == 'arch01/dashboard-restyle'
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Build and exercise the two-file desktop payload
+        shell: pwsh
+        run: ./scripts/Verify-Dashboard.ps1 -Evidence "$env:RUNNER_TEMP/arch01-receipt"
+      - name: Retain receipt and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dashboard-windows-acceptance
+          path: ${{ runner.temp }}/arch01-receipt/
+          if-no-files-found: error
