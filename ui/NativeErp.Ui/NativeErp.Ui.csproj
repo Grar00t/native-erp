@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\**" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.Desktop" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.Headless" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.Skia" Version="$(AvaloniaVersion)" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)../../.deps/linux/lib/libpdfium.so" Condition="Exists('$(MSBuildThisFileDirectory)../../.deps/linux/lib/libpdfium.so')" CopyToOutputDirectory="PreserveNewest" Link="libpdfium.so" />
+    <None Include="$(ErpCoreDir)/liberpcore.so" Condition="Exists('$(ErpCoreDir)/liberpcore.so')" CopyToOutputDirectory="PreserveNewest" Link="liberpcore.so" />
+    <None Include="$(ErpCoreDir)/Release/erpcore.dll" Condition="Exists('$(ErpCoreDir)/Release/erpcore.dll')" CopyToOutputDirectory="PreserveNewest" Link="erpcore.dll" />
+  </ItemGroup>
+</Project>

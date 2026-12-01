@@ -25,9 +25,6 @@ static int fail(Store *s, const char *message) {
     snprintf(s->error, sizeof s->error, "%s", message);
     return 0;
 }
-static int sql(Store *s, const char *q) {
-    return sqlite3_exec(s->db, q, NULL, NULL, NULL) == SQLITE_OK || fail(s, sqlite3_errmsg(s->db));
-}
 static int add(int64_t a, int64_t b, int64_t *out) {
     if ((b > 0 && a > INT64_MAX - b) || (b < 0 && a < INT64_MIN - b))
         return 0;
@@ -197,9 +194,12 @@ static int group_amount(Store *s, const char *company, const char *receipt, cons
 static int movement_group(Store *s, const char *company, const char *item, const char *receipt,
                           int64_t *rounding) {
     sqlite3_stmt *p = NULL;
-    if (!prepare(s, &p, "SELECT coalesce(i.qty,0),coalesce(i.value_halalas,0),"
-                        "coalesce(m.cost_method,'avg') FROM (SELECT ?1 AS company,?2 AS item) k "
-                        "LEFT JOIN stock_positions i USING(company,item) LEFT JOIN item_cost_methods m USING(company,item)"))
+    /* Scalar subqueries with both keys let SQLite search the view by primary key; joining it
+       to a constant row materialized every company's inventory on each receipt line. */
+    if (!prepare(s, &p, "SELECT coalesce((SELECT qty FROM stock_positions WHERE company=?1 AND "
+                        "item=?2),0),coalesce((SELECT value_halalas FROM stock_positions WHERE "
+                        "company=?1 AND item=?2),0),coalesce((SELECT cost_method FROM "
+                        "item_cost_methods WHERE company=?1 AND item=?2),'avg')"))
         return 0;
     int ok = text(p, 1, company) && text(p, 2, item);
     int rc = ok ? sqlite3_step(p) : SQLITE_ERROR;
@@ -467,13 +467,7 @@ static int audit_document(Store *s, const char *company, const char *ref, const 
     free(b.data);
     return ok;
 }
-static int finish(Store *s, int ok) {
-    if (ok)
-        ok = sql(s, "COMMIT");
-    if (!ok)
-        sqlite3_exec(s->db, "ROLLBACK", NULL, NULL, NULL);
-    return ok;
-}
+static int finish(Store *s, int ok) { return store_finish(s, ok); }
 static int post(Store *s, const char *company, const char *ref, const char *tag, const char *date,
                 const char *debit, const char *credit, int64_t amount) {
     if (!amount)
@@ -519,6 +513,23 @@ static int inventory_matches_journal(Store *s, const char *company) {
     if (!ok)
         return 0;
 
+    /* With the schema extension, account_balance holds the net INVENTORY balance, kept by a
+       trigger on journal_lines in this same transaction: one indexed row instead of a scan of
+       the company's whole journal on every receipt. */
+    if (store_has_ext(s->db) == 1) {
+        int64_t balance = 0;
+        ok = prepare(s, &p, "SELECT balance_halalas FROM account_balance WHERE company=? AND "
+                            "account='INVENTORY'") &&
+             text(p, 1, company);
+        rc = ok ? sqlite3_step(p) : SQLITE_ERROR;
+        if (rc == SQLITE_ROW)
+            balance = sqlite3_column_int64(p, 0);
+        ok = ok && (rc == SQLITE_ROW || rc == SQLITE_DONE);
+        sqlite3_finalize(p);
+        if (!ok)
+            return fail(s, sqlite3_errmsg(s->db));
+        return balance == carrying || fail(s, "INVENTORY_BALANCE_MISMATCH");
+    }
     /* Cancel debits against carrying value plus credits. Lifetime debit or credit
        turnover can exceed INT64_MAX even with a representable net balance. */
     sqlite3_stmt *debits = NULL, *credits = NULL;
@@ -587,7 +598,7 @@ int purchase_order(Store *s, const char *company, const char *ref, const char *t
             if (lines[j].line_no == l->line_no)
                 return fail(s, "DUPLICATE_LINE");
     }
-    if (!sql(s, "BEGIN IMMEDIATE"))
+    if (!store_begin(s))
         return 0;
     int ok = accounts_check_date(s, company, date) &&
              header(s, PURCHASE, company, ref, title, qty, lines[first_line].unit_price_halalas) &&
@@ -636,7 +647,7 @@ static int document_write(Store *s, enum Operation kind, const char *company, co
             if (lines[j].line_no == l->line_no || lines[j].order_line_no == l->order_line_no)
                 return fail(s, "DUPLICATE_LINE");
     }
-    if (!sql(s, "BEGIN IMMEDIATE"))
+    if (!store_begin(s))
         return 0;
     char *variance_account = NULL;
     int ok = accounts_check_date(s, company, date) &&
@@ -723,7 +734,7 @@ int purchase_invoice(Store *s, const char *company, const char *ref, const char 
 int purchase_set_tolerance(Store *s, const char *company, int64_t halalas) {
     if (!valid(company, 96) || halalas < 0)
         return fail(s, "INVALID_TOLERANCE");
-    if (!sql(s, "BEGIN IMMEDIATE"))
+    if (!store_begin(s))
         return 0;
     sqlite3_stmt *p = NULL;
     int ok =
@@ -773,7 +784,7 @@ int purchase_set_cost_method(Store *s, const char *company, const char *item, co
     if (!valid(company, 96) || !valid(item, 512) || !method ||
         (strcmp(method, "avg") && strcmp(method, "fifo")))
         return fail(s, "INVALID_COST_METHOD");
-    if (!sql(s, "BEGIN IMMEDIATE"))
+    if (!store_begin(s))
         return 0;
     sqlite3_stmt *p = NULL;
     int ok = prepare(s, &p,
@@ -829,7 +840,7 @@ int purchase_issue(Store *s, const char *company, const char *ref, const char *i
     if (!cost_halalas || qty <= 0 || !valid(company, 96) || !valid(ref, 96) ||
         !valid(item, 512) || !valid(expense, 96) || !accounts_valid_date(date))
         return fail(s, "INVALID_STOCK_ISSUE");
-    if (!sql(s, "BEGIN IMMEDIATE"))
+    if (!store_begin(s))
         return 0;
     sqlite3_stmt *p = NULL;
     int ok = accounts_check_date(s, company, date) &&

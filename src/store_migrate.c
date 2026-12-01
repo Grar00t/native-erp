@@ -5,6 +5,7 @@
 #include "stock_schema.h"
 #include "audit.h"
 #include "audit_schema.h"
+#include "ext_schema.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -127,6 +128,23 @@ static int install_costing(Store *s) {
     return 1;
 }
 
+int store_has_ext(sqlite3 *db) {
+    sqlite3_stmt *p = NULL;
+    const char *q = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='kpi_summary'";
+    int present = -1;
+    if (sqlite3_prepare_v2(db, q, -1, &p, NULL) == SQLITE_OK && sqlite3_step(p) == SQLITE_ROW)
+        present = sqlite3_column_int(p, 0);
+    sqlite3_finalize(p);
+    return present;
+}
+
+static int install_ext(Store *s) {
+    for (size_t i = 0; ext_schema_sql[i]; ++i)
+        if (!exec(s, ext_schema_sql[i]))
+            return 0;
+    return exec(s, ext_backfill_sql);
+}
+
 static int build_schema_v2(Store *s, int costing) {
     for (size_t i = 0; account_schema[i]; ++i)
         if (!exec(s, account_schema[i]))
@@ -137,7 +155,7 @@ static int build_schema_v2(Store *s, int costing) {
     for (size_t i = 0; audit_schema_sql[i]; ++i)
         if (!exec(s, audit_schema_sql[i]))
             return 0;
-    if (costing && !install_costing(s))
+    if ((costing & STORE_COSTING) && !install_costing(s))
         return 0;
     /* No invented transaction values: all original quantities/prices map to line 1.
        Unknown legacy item identity is the company-scoped PO reference. */
@@ -167,11 +185,12 @@ static int build_schema_v2(Store *s, int costing) {
                  "substr(min(stamp),1,10) FROM event e WHERE e.company=j.company AND e.ref=j.ref "
                  "AND e.action='JOURNAL'),'1970-01-01'),1 FROM journal j;"))
         return 0;
-    return purchase_rebuild_valuation(s) && audit_migrate(s) && exec(s, "PRAGMA user_version=2");
+    return purchase_rebuild_valuation(s) && audit_migrate(s) &&
+           (!(costing & STORE_EXT) || install_ext(s)) && exec(s, "PRAGMA user_version=2");
 }
 
-int store_schema_v2(Store *s) {
-    return build_schema_v2(s, 1);
+static int store_schema_v2(Store *s) {
+    return build_schema_v2(s, STORE_COSTING | STORE_EXT);
 }
 
 int store_schema_reference_for_costing(Store *s, int version, int costing) {
@@ -188,10 +207,6 @@ int store_schema_reference_for_costing(Store *s, int version, int costing) {
         return 0;
     }
     return 1;
-}
-
-int store_schema_reference(Store *s, int version) {
-    return store_schema_reference_for_costing(s, version, 1);
 }
 
 static int snapshot(Store *s, const char *path) {
@@ -250,6 +265,11 @@ int store_prepare_schema(Store *s, const char *path, int create) {
         else if (!costing)
             ok = (recovery_validate_snapshot(s->db, NULL) == REC_OK ||
                   error(s, "PRE_FIFO_SCHEMA_INVALID")) && install_costing(s);
+        int ext = ok ? store_has_ext(s->db) : 0;
+        if (ok && ext < 0)
+            ok = error(s, sqlite3_errmsg(s->db));
+        else if (ok && !ext)
+            ok = install_ext(s) || error(s, "EXTENSION_INSTALL_FAILED");
     }
     if (ok)
         ok = exec(s, "COMMIT");

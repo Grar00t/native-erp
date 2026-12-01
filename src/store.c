@@ -65,6 +65,8 @@ static int open_store(Store *s, const char *path, int create) {
         return 0;
     }
     sqlite3_busy_timeout(s->db, 5000);
+    /* 64 MiB page cache per connection (SQLite's default is about 2 MiB). */
+    sqlite3_exec(s->db, "PRAGMA cache_size=-65536", NULL, NULL, NULL);
     int ok = store_prepare_schema(s, path, create);
     if (!ok) store_close(s);
     return ok;
@@ -121,6 +123,17 @@ static int execute(Store *s, const char *statement, const char **values, int tex
     sqlite3_finalize(p);
     return ok;
 }
+int store_begin(Store *s) {
+    return sql(s, s->bulk ? "SAVEPOINT write" : "BEGIN IMMEDIATE");
+}
+int store_finish(Store *s, int ok) {
+    if (ok)
+        ok = sql(s, s->bulk ? "RELEASE write" : "COMMIT");
+    if (!ok)
+        sqlite3_exec(s->db, s->bulk ? "ROLLBACK TO write;RELEASE write" : "ROLLBACK", NULL, NULL,
+                     NULL);
+    return ok;
+}
 int store_write(Store *s, enum Operation op, const char *company, const char *ref,
                 const char *details, const char *qty, const char *amount) {
     static const char *const actions[] = {"COMPANY",  "CONTRACT", "ACTIVATE", "CLOSE",
@@ -161,7 +174,7 @@ int store_write(Store *s, enum Operation op, const char *company, const char *re
             nv = 4;
         }
     }
-    if (!sql(s, "BEGIN IMMEDIATE"))
+    if (!store_begin(s))
         return 0;
     int ok = 1;
     char posting_date[11] = {0};
@@ -190,11 +203,7 @@ int store_write(Store *s, enum Operation op, const char *company, const char *re
         ok = payload && audit_append(s, company, op == COMPANY ? company : ref, actions[op], payload);
         sqlite3_free(payload);
     }
-    if (ok)
-        ok = sql(s, "COMMIT");
-    if (!ok)
-        sqlite3_exec(s->db, "ROLLBACK", NULL, NULL, NULL);
-    return ok;
+    return store_finish(s, ok);
 }
 static int rows(Store *s, sqlite3_stmt *p, RowVisitor visit, void *ctx) {
     int rc, ok = 1;

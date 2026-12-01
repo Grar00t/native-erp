@@ -1,0 +1,83 @@
+<!-- Design tokens: the only place colours, spacing and type sizes are defined. -->
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
+  <!-- Neutral scale (cool grey, anchored on the existing chrome and canvas values). -->
+  <Color x:Key="N0">#FFFFFF</Color>
+  <Color x:Key="N50">#F4F7FB</Color>
+  <Color x:Key="N100">#E9EEF5</Color>
+  <Color x:Key="N200">#DCE3EC</Color>
+  <Color x:Key="N300">#C3CEDC</Color>
+  <Color x:Key="N400">#8A9BB4</Color>
+  <Color x:Key="N500">#66778F</Color>
+  <Color x:Key="N600">#4A5A70</Color>
+  <Color x:Key="N700">#33435A</Color>
+  <Color x:Key="N800">#1C2A3F</Color>
+  <Color x:Key="N850">#142136</Color>
+  <Color x:Key="N900">#0B1626</Color>
+
+  <!-- 4 px grid. -->
+  <sys:Double x:Key="Space1">4</sys:Double>
+  <sys:Double x:Key="Space2">8</sys:Double>
+  <sys:Double x:Key="Space3">12</sys:Double>
+  <sys:Double x:Key="Space4">16</sys:Double>
+  <sys:Double x:Key="Space6">24</sys:Double>
+  <sys:Double x:Key="Space8">32</sys:Double>
+  <sys:Double x:Key="NavWidth">232</sys:Double>
+  <sys:Double x:Key="TopBarHeight">56</sys:Double>
+  <sys:Double x:Key="DetailWidth">320</sys:Double>
+  <CornerRadius x:Key="Radius">8</CornerRadius>
+  <CornerRadius x:Key="RadiusSmall">4</CornerRadius>
+
+  <!-- One type scale. -->
+  <sys:Double x:Key="TypeCaption">12</sys:Double>
+  <sys:Double x:Key="TypeBody">14</sys:Double>
+  <sys:Double x:Key="TypeSubtitle">16</sys:Double>
+  <sys:Double x:Key="TypeTitle">20</sys:Double>
+  <sys:Double x:Key="TypeDisplay">28</sys:Double>
+
+  <ResourceDictionary.ThemeDictionaries>
+    <ResourceDictionary x:Key="Light">
+      <SolidColorBrush x:Key="Chrome" Color="#0B1626" />
+      <SolidColorBrush x:Key="ChromeText" Color="#E6ECF5" />
+      <SolidColorBrush x:Key="ChromeMuted" Color="#A3B2C8" />
+      <SolidColorBrush x:Key="ChromeActive" Color="#1C2A3F" />
+      <SolidColorBrush x:Key="Canvas" Color="#F4F7FB" />
+      <SolidColorBrush x:Key="Surface" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="SurfaceAlt" Color="#F4F7FB" />
+      <SolidColorBrush x:Key="Border" Color="#DCE3EC" />
+      <SolidColorBrush x:Key="TextPrimary" Color="#0F1B2D" />
+      <SolidColorBrush x:Key="TextSecondary" Color="#4A5A70" />
+      <SolidColorBrush x:Key="Accent" Color="#1668DC" />
+      <SolidColorBrush x:Key="AccentSoft" Color="#E6EFFC" />
+      <SolidColorBrush x:Key="AccentText" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="AccentInk" Color="#1256B8" />
+      <SolidColorBrush x:Key="Danger" Color="#B42335" />
+      <SolidColorBrush x:Key="Selection" Color="#E6EFFC" />
+      <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#4A5A70" />
+      <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused" Color="#4A5A70" />
+      <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver" Color="#4A5A70" />
+    </ResourceDictionary>
+    <ResourceDictionary x:Key="Dark">
+      <SolidColorBrush x:Key="Chrome" Color="#0B1626" />
+      <SolidColorBrush x:Key="ChromeText" Color="#E6ECF5" />
+      <SolidColorBrush x:Key="ChromeMuted" Color="#A3B2C8" />
+      <SolidColorBrush x:Key="ChromeActive" Color="#1C2A3F" />
+      <SolidColorBrush x:Key="Canvas" Color="#0F1A2B" />
+      <SolidColorBrush x:Key="Surface" Color="#152338" />
+      <SolidColorBrush x:Key="SurfaceAlt" Color="#1A2A42" />
+      <SolidColorBrush x:Key="Border" Color="#28395A" />
+      <SolidColorBrush x:Key="TextPrimary" Color="#E8EEF7" />
+      <SolidColorBrush x:Key="TextSecondary" Color="#A7B5C9" />
+      <SolidColorBrush x:Key="Accent" Color="#1668DC" />
+      <SolidColorBrush x:Key="AccentSoft" Color="#1B3358" />
+      <SolidColorBrush x:Key="AccentText" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="AccentInk" Color="#8AB6F5" />
+      <SolidColorBrush x:Key="Danger" Color="#F08A97" />
+      <SolidColorBrush x:Key="Selection" Color="#1B3358" />
+      <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#A7B5C9" />
+      <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused" Color="#A7B5C9" />
+      <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver" Color="#A7B5C9" />
+    </ResourceDictionary>
+  </ResourceDictionary.ThemeDictionaries>
+</ResourceDictionary>

@@ -159,10 +159,12 @@ int main(int argc, char **argv) {
           !strcmp(s.error, "UNCLASSIFIED_ACCOUNT"));
     CHECK(!accounts_report(&s, "A", "9999-12-31", ACCOUNT_PROFIT_LOSS, ACCOUNT_CSV, &result) &&
           !strcmp(s.error, "UNCLASSIFIED_ACCOUNT"));
-    /* Account totals above the signed 64-bit domain fail instead of becoming SQLite REAL. */
-    CHECK(accounts_post(&s, "B", "MAX", "2026-01-02", "CASH", "CAPITAL", INT64_MAX));
-    CHECK(!accounts_report(&s, "B", "2026-01-31", ACCOUNT_TRIAL_BALANCE, ACCOUNT_JSON, &result) &&
-          !strcmp(s.error, "AMOUNT_OVERFLOW"));
+    /* An account balance above the signed 64-bit domain is refused when posted (the running
+       balance in account_balance must stay an integer), never stored as SQLite REAL. */
+    CHECK(!accounts_post(&s, "B", "MAX", "2026-01-02", "CASH", "CAPITAL", INT64_MAX) &&
+          strstr(s.error, "AMOUNT_OVERFLOW"));
+    CHECK(accounts_report(&s, "B", "2026-01-31", ACCOUNT_TRIAL_BALANCE, ACCOUNT_JSON, &result));
+    export_free(&result);
     /* Deliberate offline tampering removes only the update guard, then alters a posted line. */
     sqlite3_stmt *trigger = NULL;
     CHECK(sqlite3_prepare_v2(s.db,

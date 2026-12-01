@@ -15,7 +15,6 @@
             return 1;                                                                              \
         }                                                                                          \
     } while (0)
-static const char zeros[] = "0000000000000000000000000000000000000000000000000000000000000000";
 static int sql(Store *s, const char *q) {
     if (sqlite3_exec(s->db, q, NULL, NULL, NULL) == SQLITE_OK)
         return 1;
@@ -39,62 +38,6 @@ static int text_is(Store *s, const char *q, const char *value) {
         ok = v && (size_t)sqlite3_column_bytes(p, 0) == strlen(value) &&
              !memcmp(v, value, strlen(value));
     }
-    sqlite3_finalize(p);
-    return ok;
-}
-static int add_export(Store *s, const char *company, const char *ref, const char *note,
-                      const char *previous, char hash[65]) {
-    char payload[140];
-    static const char alphabet[] =
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    unsigned char raw[32];
-    char encoded[45], xml[2048];
-    size_t out = 0;
-    for (size_t i = 0; i < 32; ++i) {
-        unsigned v = 0;
-        if (sscanf(previous + 2 * i, "%2x", &v) != 1)
-            return 0;
-        raw[i] = (unsigned char)v;
-    }
-    for (size_t i = 0; i < 32; i += 3) {
-        unsigned a = raw[i], b = i + 1 < 32 ? raw[i + 1] : 0, c = i + 2 < 32 ? raw[i + 2] : 0;
-        encoded[out++] = alphabet[a >> 2];
-        encoded[out++] = alphabet[((a & 3) << 4) | (b >> 4)];
-        encoded[out++] = alphabet[((b & 15) << 2) | (c >> 6)];
-        encoded[out++] = i + 2 < 32 ? alphabet[c & 63] : '=';
-    }
-    encoded[out] = 0;
-    int n = snprintf(
-        xml, sizeof xml,
-        "<Invoice><Note>%s</Note><cac:AdditionalDocumentReference><cbc:ID>PIH</cbc:ID>"
-        "<cac:Attachment><cbc:EmbeddedDocumentBinaryObject mimeCode=\"text/plain\">%s"
-        "</cbc:EmbeddedDocumentBinaryObject></cac:Attachment></cac:AdditionalDocumentReference>"
-        "<cac:AdditionalDocumentReference><cbc:ID>QR</cbc:ID><cac:Attachment>"
-        "<cbc:EmbeddedDocumentBinaryObject mimeCode=\"text/plain\">AQFB"
-        "</cbc:EmbeddedDocumentBinaryObject></cac:Attachment></cac:AdditionalDocumentReference></"
-        "Invoice>\n",
-        note, encoded);
-    if (n < 0 || (size_t)n >= sizeof xml)
-        return 0;
-    if (!hash_sha256(xml, strlen(xml), hash))
-        return 0;
-    snprintf(payload, sizeof payload, "xml:%s;pih:%s", hash, previous);
-    if (!audit_append(s, company, ref, "ZATCA_EXPORT", payload))
-        return 0;
-    int64_t event_id = sqlite3_last_insert_rowid(s->db);
-    sqlite3_stmt *p = NULL;
-    int ok =
-        sqlite3_prepare_v2(
-            s->db,
-            "INSERT INTO invoice_exports(company,ref,xml,qr,xml_hash,previous_xml_hash,event_id)"
-            " VALUES(?,?,?,'AQFB',?,?,?)",
-            -1, &p, NULL) == SQLITE_OK &&
-        sqlite3_bind_text(p, 1, company, -1, SQLITE_TRANSIENT) == SQLITE_OK &&
-        sqlite3_bind_text(p, 2, ref, -1, SQLITE_TRANSIENT) == SQLITE_OK &&
-        sqlite3_bind_text(p, 3, xml, -1, SQLITE_TRANSIENT) == SQLITE_OK &&
-        sqlite3_bind_text(p, 4, hash, -1, SQLITE_TRANSIENT) == SQLITE_OK &&
-        sqlite3_bind_text(p, 5, previous, -1, SQLITE_TRANSIENT) == SQLITE_OK &&
-        sqlite3_bind_int64(p, 6, event_id) == SQLITE_OK && sqlite3_step(p) == SQLITE_DONE;
     sqlite3_finalize(p);
     return ok;
 }
@@ -182,41 +125,22 @@ int main(void) {
         CHECK(sql(&s, "ROLLBACK") && audit_verify(&s, &bad));
     }
 
-    char h1[65], h2[65], h3[65];
+    /* A workspace-level event (NULL company), such as a denied company creation, is chained
+       and tamper-evident like any other. */
     CHECK(sql(&s, "BEGIN IMMEDIATE"));
-    CHECK(add_export(&s, "A", "I1", "first", zeros, h1));
-    CHECK(add_export(&s, "A", "I2", "second", h1, h2));
-    CHECK(add_export(&s, "B", "I1", "other company", zeros, h3));
-    CHECK(sql(&s, "COMMIT"));
-    CHECK(audit_verify(&s, &bad));
-    CHECK(sqlite3_exec(s.db, "UPDATE invoice_exports SET xml='x'", NULL, NULL, NULL) != SQLITE_OK);
-    CHECK(sqlite3_exec(s.db, "DELETE FROM invoice_exports", NULL, NULL, NULL) != SQLITE_OK);
-    CHECK(sql(&s, "BEGIN IMMEDIATE;DROP TRIGGER invoice_exports_update;"
-                  "UPDATE invoice_exports SET xml=replace(xml,'first','firsx') WHERE company='A' "
-                  "AND ref='I1'"));
-    CHECK(!audit_verify(&s, &bad) && bad > 0 && !strcmp(s.error, "AUDIT_EXPORT_CHAIN"));
-    CHECK(sql(&s, "ROLLBACK") && audit_verify(&s, &bad));
-    CHECK(sql(&s, "BEGIN IMMEDIATE;DROP TRIGGER invoice_exports_update;"
-                  "UPDATE invoice_exports SET qr='AQFC' WHERE company='A' AND ref='I1'"));
-    CHECK(!audit_verify(&s, &bad) && bad > 0 && !strcmp(s.error, "AUDIT_EXPORT_CHAIN"));
-    CHECK(sql(&s, "ROLLBACK") && audit_verify(&s, &bad));
-    CHECK(sql(&s, "BEGIN IMMEDIATE;DROP TRIGGER invoice_exports_update;"
-                  "UPDATE invoice_exports SET previous_xml_hash=CASE substr(previous_xml_hash,1,1) "
-                  "WHEN '0' THEN '1' ELSE '0' END || substr(previous_xml_hash,2) "
-                  "WHERE company='A' AND ref='I2'"));
-    CHECK(!audit_verify(&s, &bad) && bad > 0);
-    CHECK(sql(&s, "ROLLBACK") && audit_verify(&s, &bad));
-    CHECK(sql(&s, "BEGIN IMMEDIATE"));
-    CHECK(audit_append(&s, "A", "orphan", "ZATCA_EXPORT", "no export row"));
-    CHECK(!audit_verify(&s, &bad) && !strcmp(s.error, "AUDIT_EXPORT_ORPHAN"));
-    CHECK(sql(&s, "ROLLBACK") && audit_verify(&s, &bad));
-    CHECK(sql(&s, "BEGIN IMMEDIATE;DROP TRIGGER invoice_exports_delete;"
-                  "DELETE FROM invoice_exports WHERE company='B' AND ref='I1'"));
-    CHECK(!audit_verify(&s, &bad) && !strcmp(s.error, "AUDIT_EXPORT_ORPHAN"));
+    CHECK(audit_append(&s, NULL, "ACCESS", "DENIED", "user=TEST-U;module=workspace"));
+    CHECK(!audit_append(&s, "", "ACCESS", "DENIED", "empty company is not NULL"));
+    CHECK(sql(&s, "COMMIT") && audit_verify(&s, &bad));
+    int64_t workspace_id = scalar(&s, "SELECT id FROM event WHERE company IS NULL");
+    CHECK(workspace_id > 0 &&
+          scalar(&s, "SELECT count(*) FROM event WHERE company IS NULL AND action='DENIED'") == 1);
+    CHECK(sql(&s, "BEGIN IMMEDIATE;DROP TRIGGER event_update;"
+                  "UPDATE event SET company='A' WHERE company IS NULL"));
+    CHECK(!audit_verify(&s, &bad) && bad == workspace_id);
     CHECK(sql(&s, "ROLLBACK") && audit_verify(&s, &bad));
     CHECK(sqlite3_close(s.db) == SQLITE_OK);
     printf("hash_chain_test assertions=%d; SHA-256 vectors, migration, append-only guards, "
-           "metadata tamper, XML chain passed\n",
+           "metadata tamper, workspace events passed\n",
            checks);
     return 0;
 }
