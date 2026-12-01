@@ -20,7 +20,7 @@ endif()
 set(PDFium_DIR "${CMAKE_SOURCE_DIR}/.deps/${platform}" CACHE PATH "PDFium package with PDFiumConfig.cmake")
 find_package(PDFium CONFIG REQUIRED)
 add_library(records src/store.c src/store_migrate.c src/recovery.c src/order.c src/dashboard_query.c
- src/purchase.c src/accounts.c src/tax.c src/hash.c src/export.c src/audit.c)
+ src/purchase.c src/accounts.c src/tax.c src/hash.c src/export.c src/audit.c src/access.c)
 target_include_directories(records PUBLIC src)
 set_target_properties(records PROPERTIES POSITION_INDEPENDENT_CODE ON)
 # Shared C core for the Avalonia front end (P/Invoke). Same records code, same ctest suite.

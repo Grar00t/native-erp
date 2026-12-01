@@ -36,7 +36,7 @@ public class AcceptanceTests
         Click(win, "LangToggle");
         Assert.Equal(Avalonia.Media.FlowDirection.LeftToRight, win.FlowDirection);
         Assert.Equal("Create company", Tree.Named<Button>(win, "CreateCompany").Content);
-        Assert.Equal("Overview", Tree.Named<Button>(win, "NavOverview").Content);
+        Assert.Equal("Home", Tree.Named<Button>(win, "NavHome").Content);
         win.Close();
     }
 
@@ -64,11 +64,14 @@ public class AcceptanceTests
         w.SeedCompany();
         var win = Shots.Open(w, Lang.En, ThemeVariant.Light);
         win.Navigate(Page.Records);
-        Click(win, "EmptyNewContract");
+        Shots.Rows(win);
+        Assert.True(Tree.Named<TextBlock>(win, "NoMatch").IsVisible, "empty list names the first action");
+        Click(win, "NewContract");
         Tree.Named<TextBox>(win, "ContractRef").Text = "TEST-C-9";
         Tree.Named<TextBox>(win, "ContractTitle").Text = "TEST lease";
         Tree.Named<TextBox>(win, "ContractValue").Text = "1,500.25";
         Click(win, "SaveContract");
+        Shots.Rows(win);
         Assert.True(Tree.Has(win, "Row-TEST-C-9"), win.Status);
         Assert.Contains(Tree.VisibleText(win), t => t.Text == "1,500.25");
         Assert.Equal("1", Tree.Named<TextBlock>(win, "Kpi1").Text);
@@ -85,14 +88,17 @@ public class AcceptanceTests
         Shots.Settle();
         Assert.True(Tree.Named<TextBox>(win, "Search").IsFocused, "Ctrl+K focuses search");
         win.SetSearch("lease");
+        Shots.Rows(win);
         Assert.True(Tree.Has(win, "Row-TEST-C-1"));
         Assert.False(Tree.Has(win, "Row-TEST-C-2"));
         Assert.False(Tree.Has(win, "Row-TEST-PO-1"));
         win.SetSearch("TEST-PO");
+        Shots.Rows(win);
         Assert.True(Tree.Has(win, "Row-TEST-PO-1"));
         Assert.False(Tree.Has(win, "Row-TEST-C-1"));
         win.SetSearch("no-such-reference");
-        Assert.True(Tree.Has(win, "NoMatch"));
+        Shots.Rows(win);
+        Assert.True(Tree.Named<TextBlock>(win, "NoMatch").IsVisible);
         win.Close();
     }
 
@@ -108,28 +114,56 @@ public class AcceptanceTests
         Assert.Null(first.Store);
         var second = Shots.Open(w, Lang.En, ThemeVariant.Light);
         second.Navigate(Page.Records);
+        Shots.Rows(second);
         Assert.True(Tree.Has(second, "Row-TEST-C-7"));
         second.Close();
     }
 
     [AvaloniaFact]
-    public void Purchase_flow_updates_order_statement_and_ledger()
+    public void Purchase_flow_with_maker_checker_updates_statement_and_ledger()
     {
         using var w = new Workspace();
         w.SeedCompany();
-        var win = Shots.Open(w, Lang.En, ThemeVariant.Light);
-        win.Navigate(Page.Purchasing);
-        Assert.True(win.CreateOrder("TEST-PO-5", "TEST-ITEM-5", "TEST cables", "8", "20.00", Workspace.Date), win.Status);
-        Assert.True(win.Receive("TEST-PO-5", "TEST-GRN-5", "8"), win.Status);
-        Assert.True(win.Invoice("TEST-PO-5", "TEST-INV-5", "8", "20.00"), win.Status);
-        var o = win.Store!.Order(Workspace.Company, "TEST-PO-5")!;
-        Assert.Equal((8, 8, 8), (o.Ordered, o.Received, o.Invoiced));
-        Assert.False(win.Receive("TEST-PO-5", "TEST-GRN-6", "1")); // over-receipt is refused by the core
-        win.Navigate(Page.Accounts);
-        var tb = win.Store.TrialBalance(Workspace.Company, "2099-12-31")!;
+        var admin = Shots.Open(w, Lang.En, ThemeVariant.Light);
+        admin.Navigate(Page.Purchasing);
+        Assert.True(admin.CreateOrder("TEST-PO-5", "TEST-ITEM-5", "TEST cables", "8", "20.00", Workspace.Date), admin.Status);
+        admin.Close();
+
+        var clerk = Shots.Open(w, Lang.En, ThemeVariant.Light, Workspace.Clerk);
+        clerk.Navigate(Page.Purchasing);
+        Assert.True(clerk.SubmitReceipt("TEST-PO-5", "TEST-GRN-5", "8"), clerk.Status);
+        clerk.Navigate(Page.Home);
+        Assert.False(Tree.Named<Button>(clerk, "Approve-TEST-GRN-5").IsEnabled, "a clerk cannot approve");
+        Assert.False(clerk.ApproveDocument("RECEIPT", "TEST-GRN-5"));
+        Assert.Contains("DENIED", clerk.Status);
+        clerk.Close();
+
+        var approver = Shots.Open(w, Lang.En, ThemeVariant.Light, Workspace.Approver);
+        Assert.True(Tree.Named<Button>(approver, "Approve-TEST-GRN-5").IsEnabled);
+        Click(approver, "Approve-TEST-GRN-5");
+        Assert.Equal((8L, 8L, 0L), Statement(approver, "TEST-PO-5"));
+        Assert.True(Tree.Has(approver, "Uninvoiced-TEST-PO-5"));
+        approver.Close();
+
+        clerk = Shots.Open(w, Lang.En, ThemeVariant.Light, Workspace.Clerk);
+        Assert.True(clerk.SubmitInvoice("TEST-PO-5", "TEST-INV-5", "8", "20.00"), clerk.Status);
+        Assert.True(clerk.SubmitReceipt("TEST-PO-5", "TEST-GRN-6", "1"), clerk.Status); // refused later, at approval
+        clerk.Close();
+        approver = Shots.Open(w, Lang.En, ThemeVariant.Light, Workspace.Approver);
+        Assert.True(approver.ApproveDocument("INVOICE", "TEST-INV-5"), approver.Status);
+        Assert.False(approver.ApproveDocument("RECEIPT", "TEST-GRN-6"), "receipt beyond the ordered quantity");
+        Assert.Equal((8L, 8L, 8L), Statement(approver, "TEST-PO-5"));
+        approver.Navigate(Page.Accounts);
+        var tb = approver.Store!.TrialBalance(Workspace.Company, "2099-12-31")!;
         Assert.Equal(tb.DebitHalalas, tb.CreditHalalas);
-        Assert.True(Tree.Has(win, "TrialBalanceTable"));
-        win.Close();
+        Assert.True(Tree.Has(approver, "TrialBalanceTable"));
+        approver.Close();
+    }
+
+    private static (long, long, long) Statement(MainWindow win, string po)
+    {
+        var o = win.Store!.Order(Workspace.Company, po)!;
+        return (o.Ordered, o.Received, o.Invoiced);
     }
 
     [AvaloniaFact]
@@ -140,7 +174,7 @@ public class AcceptanceTests
         var win = Shots.Open(w, Lang.En, ThemeVariant.Light);
         win.Close();
         Assert.Null(win.Store);
-        using var reopened = new ErpStore(w.Db); // no lock left behind
+        using var reopened = w.As(Workspace.Admin); // no lock left behind
         Assert.Single(reopened.Companies());
     }
 

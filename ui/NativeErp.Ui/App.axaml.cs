@@ -22,7 +22,7 @@ public partial class App : Application
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-            desktop.MainWindow = new MainWindow(Workspace.DefaultPath(), Workspace.Language());
+            desktop.MainWindow = new MainWindow(Workspace.DefaultPath(), Workspace.Language(), Workspace.User());
         base.OnFrameworkInitializationCompleted();
     }
 }

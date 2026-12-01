@@ -12,6 +12,27 @@ public static class Loc
     private static readonly Dictionary<string, (string En, string Ar)> S = new()
     {
         ["app"] = ("Native ERP", "نظام ERP"),
+        ["nav.home"] = ("Home", "الرئيسية"),
+        ["home.title"] = ("Pending work", "الأعمال المعلّقة"),
+        ["home.approval"] = ("Awaiting approval", "بانتظار الاعتماد"),
+        ["home.approval.empty"] = ("Nothing awaits approval.", "لا شيء بانتظار الاعتماد."),
+        ["home.uninvoiced"] = ("Received, not yet invoiced", "مستلم ولم يُفوتر بعد"),
+        ["home.uninvoiced.empty"] = ("Every receipt has its invoice.", "كل الاستلامات مفوترة."),
+        ["home.by"] = ("by {0}", "بواسطة {0}"),
+        ["home.received"] = ("{0} received · {1} invoiced", "مستلم {0} · مفوتر {1}"),
+        ["action.approve"] = ("Approve", "اعتماد"),
+        ["reason.own"] = ("You submitted this document; another user must approve it.", "أنت من أدخل هذا المستند؛ يجب أن يعتمده مستخدم آخر."),
+        ["reason.role"] = ("Your role does not allow this action.", "دورك لا يسمح بهذا الإجراء."),
+        ["reason.nocompany"] = ("Your role cannot create companies. Ask an administrator.", "دورك لا يسمح بإنشاء الشركات. اطلب ذلك من المسؤول."),
+        ["user.label"] = ("Signed in as {0}", "المستخدم: {0}"),
+        ["noaccess.title"] = ("No access to this workspace", "لا تملك صلاحية على مساحة العمل هذه"),
+        ["noaccess.body"] = ("Ask an administrator to add your user name and grant a role.", "اطلب من المسؤول إضافة اسم المستخدم الخاص بك ومنحك دوراً."),
+        ["po.pending"] = ("Awaiting approval", "بانتظار الاعتماد"),
+        ["po.submit.receipt"] = ("Submit receipt", "إرسال استلام"),
+        ["po.submit.invoice"] = ("Submit invoice", "إرسال فاتورة"),
+        ["records.loading"] = ("Loading…", "جارٍ التحميل…"),
+        ["doc.RECEIPT"] = ("Receipt", "استلام"),
+        ["doc.INVOICE"] = ("Invoice", "فاتورة"),
         ["nav.overview"] = ("Overview", "نظرة عامة"),
         ["nav.records"] = ("Records", "السجلات"),
         ["nav.purchasing"] = ("Purchasing", "المشتريات"),
@@ -112,6 +133,6 @@ public static class Loc
 
     public static string T(string key) =>
         S.TryGetValue(key, out var v) ? (Current == Lang.En ? v.En : v.Ar) : key;
-    public static string T(string key, object arg) => string.Format(T(key), arg);
+    public static string T(string key, params object[] args) => string.Format(T(key), args);
     public static string Of(string key, Lang lang) => lang == Lang.En ? S[key].En : S[key].Ar;
 }

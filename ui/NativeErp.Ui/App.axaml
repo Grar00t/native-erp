@@ -24,6 +24,10 @@
     <Style Selector="TextBox /template/ TextBlock#PART_Watermark">
       <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
     </Style>
+    <Style Selector="ListBox.table ListBoxItem">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+    </Style>
     <Style Selector="ComboBox">
       <Setter Property="Height" Value="36" />
     </Style>

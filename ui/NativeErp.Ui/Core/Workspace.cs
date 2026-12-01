@@ -14,6 +14,9 @@ public static class Workspace
         System.IO.Directory.CreateDirectory(dir);
         return dir;
     }
+    /// <summary>The acting user is the operating-system account name. This identifies; it does not
+    /// authenticate: anyone who can write the database file can bypass the application.</summary>
+    public static string User() => Environment.UserName;
     public static string DefaultPath() => Path.Combine(Directory(), "records.sqlite3");
     public static Lang Language() =>
         File.Exists(Path.Combine(Directory(), "language.txt")) &&

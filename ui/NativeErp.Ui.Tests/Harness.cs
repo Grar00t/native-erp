@@ -30,7 +30,8 @@ public static class TestApp
         .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
 }
 
-/// <summary>A temporary workspace with its own SQLite file. Fixture rows go through the store API and use TEST- codes.</summary>
+/// <summary>A temporary workspace with its own SQLite file. Fixture rows go through the store API and use TEST- codes.
+/// Users: TEST-admin (first user, admin of every company), TEST-clerk, TEST-approver, TEST-viewer.</summary>
 public sealed class Workspace : IDisposable
 {
     public string Dir { get; } = Path.Combine(Path.GetTempPath(), "erp-ui-" + Guid.NewGuid().ToString("N"));
@@ -40,23 +41,39 @@ public sealed class Workspace : IDisposable
 
     public const string Company = "TEST-CO";
     public const string Date = "2026-11-30";
+    public const string Admin = "TEST-admin", Clerk = "TEST-clerk", Approver = "TEST-approver", Viewer = "TEST-viewer";
+
+    public ErpStore As(string user) => user == Admin ? new ErpStore(Db, Admin) : ErpStore.As(Db, user);
 
     public void SeedCompany()
     {
-        using var s = new ErpStore(Db);
+        using var s = new ErpStore(Db, Admin);
         s.CreateCompany(Company, "مؤسسة الاختبار TEST");
+        foreach (var (u, role) in new[] { (Clerk, "clerk"), (Approver, "approver"), (Viewer, "viewer") })
+        {
+            s.AddUser(u, u);
+            s.Grant(u, Company, role);
+        }
     }
 
     public void SeedRecords()
     {
         SeedCompany();
-        using var s = new ErpStore(Db);
-        s.Write(Operation.Contract, Company, "TEST-C-1", "Office lease TEST", null, "4500000");
-        s.Write(Operation.Activate, Company, "TEST-C-1");
-        s.Write(Operation.Contract, Company, "TEST-C-2", "صيانة المعدات TEST", null, "1250050");
-        s.PurchaseOrder(Company, "TEST-PO-1", "Printer paper A4 TEST", Date, "TEST-ITEM-1", 10, 12550);
-        s.Receive(Company, "TEST-GRN-1", "TEST-PO-1", Date, 6);
-        s.Invoice(Company, "TEST-INV-1", "TEST-PO-1", Date, 4, 12550);
+        using (var s = As(Admin))
+        {
+            s.CreateContract(Company, "TEST-C-1", "Office lease TEST", 4500000);
+            s.SetContractState(Company, "TEST-C-1", close: false);
+            s.CreateContract(Company, "TEST-C-2", "صيانة المعدات TEST", 1250050);
+            s.PurchaseOrder(Company, "TEST-PO-1", "Printer paper A4 TEST", Date, "TEST-ITEM-1", 10, 12550);
+            s.PurchaseOrder(Company, "TEST-PO-2", "Toner TEST", Date, "TEST-ITEM-2", 3, 41000);
+        }
+        using var clerk = As(Clerk);
+        using var approver = As(Approver);
+        clerk.SubmitReceipt(Company, "TEST-GRN-1", "TEST-PO-1", Date, 6);
+        approver.Approve(Company, "RECEIPT", "TEST-GRN-1");
+        clerk.SubmitInvoice(Company, "TEST-INV-1", "TEST-PO-1", Date, 4, 12550);
+        approver.Approve(Company, "INVOICE", "TEST-INV-1");
+        clerk.SubmitReceipt(Company, "TEST-GRN-2", "TEST-PO-2", Date, 2); // stays pending
     }
 }
 
@@ -72,13 +89,24 @@ public static class Shots
         return d?.FullName ?? throw new InvalidOperationException("repository root not found");
     }
 
-    public static MainWindow Open(Workspace w, Lang lang, ThemeVariant theme, int width = 1440, int height = 900)
+    public static MainWindow Open(Workspace w, Lang lang, ThemeVariant theme, string user = Workspace.Admin, int width = 1440, int height = 900)
     {
         Application.Current!.RequestedThemeVariant = theme;
-        var win = new MainWindow(w.Db, lang) { Width = width, Height = height };
+        var win = new MainWindow(w.Db, lang, user) { Width = width, Height = height };
         win.Show();
         Settle();
         return win;
+    }
+
+    /// <summary>Waits for the records list's worker-thread page load and lays the window out again.</summary>
+    public static void Rows(MainWindow win)
+    {
+        for (int i = 0; i < 200; i++)
+        {
+            Settle();
+            if (win.Loading is null or { IsCompleted: true }) { Settle(); Settle(); return; }
+            System.Threading.Thread.Sleep(5);
+        }
     }
 
     public static void Settle()

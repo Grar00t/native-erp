@@ -26,7 +26,7 @@ internal static class Program
         AppBuilder.Configure<App>().UseSkia().WithInterFont()
             .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
             .SetupWithoutStarting();
-        var window = new MainWindow(Workspace.DefaultPath(), Workspace.Language());
+        var window = new MainWindow(Workspace.DefaultPath(), Workspace.Language(), Workspace.User());
         window.Show();
         Dispatcher.UIThread.RunJobs();
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();

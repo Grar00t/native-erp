@@ -51,6 +51,20 @@ static const char *const ext_schema_sql[] = {
     "e.id<>NEW.id) BEGIN INSERT OR IGNORE INTO kpi_summary VALUES(NEW.company,7,0);"
     "UPDATE kpi_summary SET n=n+1 WHERE kind=7 AND company=NEW.company;END;",
 
+    /* Purchase orders whose received quantity is not fully invoiced; a row exists only
+       while received > invoiced, so the pending-work view never scans all orders. */
+    "CREATE TABLE po_open(company TEXT NOT NULL,po TEXT NOT NULL,received INTEGER NOT NULL,"
+    "invoiced INTEGER NOT NULL,PRIMARY KEY(company,po)) WITHOUT ROWID;"
+    "CREATE TRIGGER po_open_receipt AFTER INSERT ON receipt BEGIN "
+    "INSERT OR IGNORE INTO po_open VALUES(NEW.company,NEW.po,(SELECT coalesce(sum(qty),0) FROM "
+    "receipt WHERE company=NEW.company AND po=NEW.po)-NEW.qty,(SELECT coalesce(sum(qty),0) FROM "
+    "invoice WHERE company=NEW.company AND po=NEW.po));"
+    "UPDATE po_open SET received=received+NEW.qty WHERE company=NEW.company AND po=NEW.po;"
+    "DELETE FROM po_open WHERE company=NEW.company AND po=NEW.po AND received<=invoiced;END;"
+    "CREATE TRIGGER po_open_invoice AFTER INSERT ON invoice BEGIN "
+    "UPDATE po_open SET invoiced=invoiced+NEW.qty WHERE company=NEW.company AND po=NEW.po;"
+    "DELETE FROM po_open WHERE company=NEW.company AND po=NEW.po AND received<=invoiced;END;",
+
     "CREATE TRIGGER balance_line AFTER INSERT ON journal_lines BEGIN "
     "INSERT OR IGNORE INTO account_balance "
     "VALUES(NEW.company,coalesce(NEW.account_code,NEW.account_text),0,0);"
@@ -61,24 +75,24 @@ static const char *const ext_schema_sql[] = {
     /* Substring search (case-insensitive for ASCII, literal for Arabic) through a trigram
        index. rowid = source rowid * 8 + kind keeps one row per document. */
     "CREATE VIRTUAL TABLE search_fts USING fts5(company UNINDEXED,kind UNINDEXED,ref,details,"
-    "state,tokenize='trigram');"
+    "state,qty UNINDEXED,amount UNINDEXED,tokenize='trigram');"
     "CREATE TRIGGER search_contract AFTER INSERT ON contract BEGIN INSERT INTO "
-    "search_fts(rowid,company,kind,ref,details,state) "
-    "VALUES(NEW.rowid*8+1,NEW.company,1,NEW.ref,NEW.title,NEW.state);END;"
+    "search_fts(rowid,company,kind,ref,details,state,qty,amount) "
+    "VALUES(NEW.rowid*8+1,NEW.company,1,NEW.ref,NEW.title,NEW.state,'',NEW.value);END;"
     "CREATE TRIGGER search_contract_state AFTER UPDATE OF state ON contract BEGIN "
     "UPDATE search_fts SET state=NEW.state WHERE rowid=NEW.rowid*8+1;END;"
     "CREATE TRIGGER search_po AFTER INSERT ON po BEGIN INSERT INTO "
-    "search_fts(rowid,company,kind,ref,details,state) "
-    "VALUES(NEW.rowid*8+2,NEW.company,2,NEW.ref,NEW.title,'');END;"
+    "search_fts(rowid,company,kind,ref,details,state,qty,amount) "
+    "VALUES(NEW.rowid*8+2,NEW.company,2,NEW.ref,NEW.title,'',NEW.qty,NEW.price);END;"
     "CREATE TRIGGER search_receipt AFTER INSERT ON receipt BEGIN INSERT INTO "
-    "search_fts(rowid,company,kind,ref,details,state) "
-    "VALUES(NEW.rowid*8+3,NEW.company,3,NEW.ref,NEW.po,'');END;"
+    "search_fts(rowid,company,kind,ref,details,state,qty,amount) "
+    "VALUES(NEW.rowid*8+3,NEW.company,3,NEW.ref,NEW.po,'',NEW.qty,'');END;"
     "CREATE TRIGGER search_invoice AFTER INSERT ON invoice BEGIN INSERT INTO "
-    "search_fts(rowid,company,kind,ref,details,state) "
-    "VALUES(NEW.rowid*8+4,NEW.company,4,NEW.ref,NEW.po,'');END;"
+    "search_fts(rowid,company,kind,ref,details,state,qty,amount) "
+    "VALUES(NEW.rowid*8+4,NEW.company,4,NEW.ref,NEW.po,'',NEW.qty,NEW.price);END;"
     "CREATE TRIGGER search_journal AFTER INSERT ON journal BEGIN INSERT INTO "
-    "search_fts(rowid,company,kind,ref,details,state) "
-    "VALUES(NEW.rowid*8+5,NEW.company,5,NEW.ref,NEW.debit||' / '||NEW.credit,'');END;",
+    "search_fts(rowid,company,kind,ref,details,state,qty,amount) "
+    "VALUES(NEW.rowid*8+5,NEW.company,5,NEW.ref,NEW.debit||' / '||NEW.credit,'','',NEW.amount);END;",
 
     /* Access control. Default deny: a user may act only through a role granted for the
        company, or for every company ('*'). Roles and their permissions are product
@@ -124,6 +138,10 @@ static const char *const ext_schema_sql[] = {
 
 /* Backfill for stores created before the extension existed. */
 static const char ext_backfill_sql[] =
+    "INSERT INTO po_open SELECT p.company,p.ref,r.q,coalesce(i.q,0) FROM po p "
+    "JOIN (SELECT company,po,sum(qty) q FROM receipt GROUP BY 1,2) r ON r.company=p.company AND "
+    "r.po=p.ref LEFT JOIN (SELECT company,po,sum(qty) q FROM invoice GROUP BY 1,2) i ON "
+    "i.company=p.company AND i.po=p.ref WHERE r.q>coalesce(i.q,0);"
     "INSERT INTO kpi_summary SELECT '',0,count(*) FROM company;"
     "INSERT INTO kpi_summary SELECT company,1,count(*) FROM contract GROUP BY company;"
     "INSERT INTO kpi_summary SELECT '',1,count(*) FROM contract;"
@@ -142,14 +160,14 @@ static const char ext_backfill_sql[] =
     "NULL GROUP BY company;"
     "INSERT INTO account_balance SELECT company,coalesce(account_code,account_text),"
     "sum(debit_halalas),sum(credit_halalas) FROM journal_lines GROUP BY 1,2;"
-    "INSERT INTO search_fts(rowid,company,kind,ref,details,state) "
-    "SELECT rowid*8+1,company,1,ref,title,state FROM contract;"
-    "INSERT INTO search_fts(rowid,company,kind,ref,details,state) "
-    "SELECT rowid*8+2,company,2,ref,title,'' FROM po;"
-    "INSERT INTO search_fts(rowid,company,kind,ref,details,state) "
-    "SELECT rowid*8+3,company,3,ref,po,'' FROM receipt;"
-    "INSERT INTO search_fts(rowid,company,kind,ref,details,state) "
-    "SELECT rowid*8+4,company,4,ref,po,'' FROM invoice;"
-    "INSERT INTO search_fts(rowid,company,kind,ref,details,state) "
-    "SELECT rowid*8+5,company,5,ref,debit||' / '||credit,'' FROM journal;";
+    "INSERT INTO search_fts(rowid,company,kind,ref,details,state,qty,amount) "
+    "SELECT rowid*8+1,company,1,ref,title,state,'',value FROM contract;"
+    "INSERT INTO search_fts(rowid,company,kind,ref,details,state,qty,amount) "
+    "SELECT rowid*8+2,company,2,ref,title,'',qty,price FROM po;"
+    "INSERT INTO search_fts(rowid,company,kind,ref,details,state,qty,amount) "
+    "SELECT rowid*8+3,company,3,ref,po,'',qty,'' FROM receipt;"
+    "INSERT INTO search_fts(rowid,company,kind,ref,details,state,qty,amount) "
+    "SELECT rowid*8+4,company,4,ref,po,'',qty,price FROM invoice;"
+    "INSERT INTO search_fts(rowid,company,kind,ref,details,state,qty,amount) "
+    "SELECT rowid*8+5,company,5,ref,debit||' / '||credit,'','',amount FROM journal;";
 #endif

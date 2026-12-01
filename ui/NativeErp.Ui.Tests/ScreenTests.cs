@@ -20,16 +20,23 @@ namespace NativeErp.Ui.Tests;
 public class ScreenTests(ITestOutputHelper log)
 {
     public static IEnumerable<object[]> Screens() =>
-        new[] { "shell-empty", "records", "purchasing", "accounts" }.Select(s => new object[] { s });
+        new[] { "shell-empty", "home-clerk", "records", "purchasing-viewer", "accounts" }.Select(s => new object[] { s });
 
+    /// <summary>Each screen with the user whose role it shows: the clerk sees an Approve control
+    /// disabled with its reason (own document); the viewer sees purchasing actions disabled.</summary>
     private static MainWindow Build(Workspace w, string screen, Lang lang, ThemeVariant theme)
     {
         if (screen != "shell-empty") w.SeedRecords();
-        var win = Shots.Open(w, lang, theme);
+        var user = screen switch
+        {
+            "home-clerk" => Workspace.Clerk, "purchasing-viewer" => Workspace.Viewer,
+            "accounts" => Workspace.Approver, _ => Workspace.Admin,
+        };
+        var win = Shots.Open(w, lang, theme, user);
         switch (screen)
         {
-            case "records": win.Navigate(Page.Records); win.Select("TEST-C-1"); break;
-            case "purchasing": win.Navigate(Page.Purchasing); win.Select("TEST-PO-1"); break;
+            case "records": win.Navigate(Page.Records); Shots.Rows(win); win.Select("TEST-C-1"); Shots.Rows(win); break;
+            case "purchasing-viewer": win.Navigate(Page.Purchasing); win.Select("TEST-PO-2"); break;
             case "accounts": win.Navigate(Page.Accounts); break;
         }
         Shots.Settle();
@@ -87,7 +94,8 @@ public class ScreenTests(ITestOutputHelper log)
 
             if (tname == "light")
                 geometry[lang] = Tree.All(win).OfType<Control>()
-                    .Where(c => c.Name != null && c.TemplatedParent == null && c.IsEffectivelyVisible
+                    // Virtualized rows are realized on demand; their list container is compared instead.
+                    .Where(c => c.Name != null && !c.Name.StartsWith("Row-") && c.TemplatedParent == null && c.IsEffectivelyVisible
                                 && c is Border or Grid or ScrollViewer or TextBox or UniformGrid)
                     .GroupBy(c => c.Name!).ToDictionary(g => g.Key, g => Tree.Bounds(g.First(), win));
             win.Close();

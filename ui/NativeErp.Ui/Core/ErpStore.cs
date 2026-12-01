@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -52,14 +53,29 @@ public sealed class TrialBalance
     [JsonPropertyName("accounts")] public List<AccountBalance> Accounts { get; set; } = new();
 }
 
-/// <summary>Owns one native Store handle. Every number shown by the UI comes through here.</summary>
+public sealed record Page(IReadOnlyList<RecordRow> Rows, Scope NextKind, string? NextRef)
+{
+    public bool HasMore => NextRef != null;
+}
+public sealed record Kpis(long[] Workspace, long[] Company, long References);
+public sealed record PendingDocument(string Kind, string Ref, string Po, long Qty, long UnitPriceHalalas, string CreatedBy, string CreatedAt);
+public sealed record Uninvoiced(string Po, long Received, long Invoiced, string Title);
+public sealed record Pending(IReadOnlyList<PendingDocument> Approval, IReadOnlyList<Uninvoiced> Uninvoiced);
+public enum SearchMode { List = 0, Reference = 1, Text = 2 }
+
+/// <summary>Owns one native Store handle for one acting user. Every figure shown by the UI comes
+/// through here, and every call is permission-checked by the C core.</summary>
 public sealed class ErpStore : IDisposable
 {
     private static readonly JsonSerializerOptions Json = new() { NumberHandling = JsonNumberHandling.AllowReadingFromString };
     private IntPtr _h;
+    private readonly object _gate = new();
+    public string User { get; }
 
-    public ErpStore(string path)
+    /// <param name="bootstrap">When the store has no users yet, make <paramref name="user"/> its administrator.</param>
+    public ErpStore(string path, string user, bool bootstrap = true)
     {
+        User = user;
         _h = Native.erp_open(path);
         if (_h == IntPtr.Zero || Native.erp_is_open(_h) == 0)
         {
@@ -67,78 +83,145 @@ public sealed class ErpStore : IDisposable
             Dispose();
             throw new InvalidOperationException($"Cannot open {path}: {message}");
         }
+        if (bootstrap) Native.erp_bootstrap(_h, user, user);
     }
 
     public string Error => _h == IntPtr.Zero ? "NO_STORE" : Marshal.PtrToStringUTF8(Native.erp_error(_h)) ?? "";
+
+    public static string SqliteVersion => Marshal.PtrToStringUTF8(Native.erp_sqlite_version()) ?? "";
+    public static IEnumerable<string> SqliteOptions()
+    {
+        for (int i = 0; ; i++)
+        {
+            var p = Native.erp_sqlite_option(i);
+            if (p == IntPtr.Zero) yield break;
+            yield return Marshal.PtrToStringUTF8(p)!;
+        }
+    }
 
     private string? Take(IntPtr p)
     {
         if (p == IntPtr.Zero) return null;
         try { return Marshal.PtrToStringUTF8(p); } finally { Native.erp_free(p); }
     }
-    private void Check(int ok) { if (ok == 0) throw new ErpException(Error); }
+    private string Read(Func<IntPtr, IntPtr> call) { lock (_gate) return Take(call(_h)) ?? throw new ErpException(Error); }
+    private void Check(Func<IntPtr, int> call) { lock (_gate) if (call(_h) == 0) throw new ErpException(Error); }
 
-    public void Write(Operation op, string company, string reference, string? details = null, string? qty = null, string? amount = null)
-        => Check(Native.erp_write(_h, (int)op, company, reference, details, qty, amount));
-    public void CreateCompany(string code, string name) => Write(Operation.Company, code, name);
+    // identity and roles
+    public void AddUser(string name, string display = "") => Check(h => Native.erp_user_add(h, User, name, display));
+    public void Grant(string who, string company, string role) => Check(h => Native.erp_role_grant(h, User, who, company, role));
+    public HashSet<string> Permissions(string company)
+    {
+        var set = new HashSet<string>();
+        foreach (var e in JsonDocument.Parse(Read(h => Native.erp_permissions(h, User, company))).RootElement.EnumerateArray())
+            set.Add(e.GetString()!);
+        return set;
+    }
 
+    // companies and records
+    public void CreateCompany(string code, string name) => Check(h => Native.erp_company_create(h, User, code, name));
     public IReadOnlyList<Company> Companies()
     {
-        var json = Take(Native.erp_companies(_h)) ?? throw new ErpException(Error);
         var list = new List<Company>();
-        foreach (var e in JsonDocument.Parse(json).RootElement.EnumerateArray())
+        foreach (var e in JsonDocument.Parse(Read(h => Native.erp_companies(h, User))).RootElement.EnumerateArray())
             list.Add(new Company(e.GetProperty("code").GetString()!, e.GetProperty("name").GetString()!));
         return list;
     }
+    public void CreateContract(string company, string reference, string title, long valueHalalas)
+        => Check(h => Native.erp_contract_create(h, User, company, reference, title, valueHalalas));
+    public void SetContractState(string company, string reference, bool close)
+        => Check(h => Native.erp_contract_state(h, User, company, reference, close ? 1 : 0));
 
-    public IReadOnlyList<RecordRow> Search(string company, Scope scope, string term)
+    public Page Page(string company, Scope scope, SearchMode mode, string term, Scope afterKind, string afterRef, int limit)
     {
-        var json = Take(Native.erp_search(_h, company, (int)scope, term)) ?? throw new ErpException(Error);
-        var list = new List<RecordRow>();
-        foreach (var e in JsonDocument.Parse(json).RootElement.EnumerateArray())
-            list.Add(new RecordRow((Scope)int.Parse(e.GetProperty("kind").GetString()!), e.GetProperty("ref").GetString()!,
+        var root = JsonDocument.Parse(Read(h => Native.erp_page(h, User, company, (int)scope, (int)mode, term, (int)afterKind, afterRef, limit))).RootElement;
+        var rows = new List<RecordRow>();
+        foreach (var e in root.GetProperty("rows").EnumerateArray())
+            rows.Add(new RecordRow((Scope)e.GetProperty("kind").GetInt32(), e.GetProperty("ref").GetString()!,
                 e.GetProperty("details").GetString()!, e.GetProperty("state").GetString()!,
                 e.GetProperty("qty").GetString()!, e.GetProperty("amount").GetString()!));
-        return list;
+        var next = root.GetProperty("next");
+        return next.ValueKind == JsonValueKind.Null
+            ? new Page(rows, Scope.All, null)
+            : new Page(rows, (Scope)next.GetProperty("kind").GetInt32(), next.GetProperty("ref").GetString());
+    }
+
+    public Kpis Kpis(string company)
+    {
+        var root = JsonDocument.Parse(Read(h => Native.erp_kpis(h, User, company))).RootElement;
+        long[] Arr(string n) => root.GetProperty(n).EnumerateArray().Select(x => x.GetInt64()).ToArray();
+        return new Kpis(Arr("workspace"), Arr("company"), root.GetProperty("references").GetInt64());
     }
 
     public Dashboard Dashboard(string company)
     {
-        var json = Take(Native.erp_dashboard(_h, company)) ?? throw new ErpException(Error);
-        var root = JsonDocument.Parse(json).RootElement;
-        long[] Arr(string n) { var a = new List<long>(); foreach (var x in root.GetProperty(n).EnumerateArray()) a.Add(x.GetInt64()); return a.ToArray(); }
+        var root = JsonDocument.Parse(Read(h => Native.erp_dashboard(h, User, company))).RootElement;
+        long[] Arr(string n) => root.GetProperty(n).EnumerateArray().Select(x => x.GetInt64()).ToArray();
         var recent = new List<Activity>();
         foreach (var r in root.GetProperty("recent").EnumerateArray())
             recent.Add(new Activity(r.GetProperty("ref").GetString()!, r.GetProperty("action").GetString()!, r.GetProperty("order").GetString()!, r.GetProperty("events").GetInt64()));
         return new Dashboard(Arr("workspace"), Arr("company"), root.GetProperty("references").GetInt64(), recent);
     }
 
+    // purchasing
     public OrderStatement? Order(string company, string reference)
     {
-        var json = Take(Native.erp_order(_h, company, reference));
+        string? json;
+        lock (_gate) json = Take(Native.erp_order(_h, User, company, reference));
         return json is null ? null : JsonSerializer.Deserialize<OrderStatement>(json, Json);
     }
-
     public void PurchaseOrder(string company, string reference, string title, string date, string item, long qty, long unitPriceHalalas, string taxCode = "standard")
-        => Check(Native.erp_purchase_order(_h, company, reference, title, date, item, qty, unitPriceHalalas, taxCode));
-    public void Receive(string company, string reference, string po, string date, long qty)
-        => Check(Native.erp_purchase_receive(_h, company, reference, po, date, qty));
-    public void Invoice(string company, string reference, string po, string date, long qty, long unitPriceHalalas)
-        => Check(Native.erp_purchase_invoice(_h, company, reference, po, date, qty, unitPriceHalalas));
-    public void CreateAccount(string company, string code, string nameAr, string nameEn, string type)
-        => Check(Native.erp_account_create(_h, company, code, nameAr, nameEn, type));
-    public void Post(string company, string reference, string date, string debit, string credit, long amountHalalas)
-        => Check(Native.erp_account_post(_h, company, reference, date, debit, credit, amountHalalas));
+        => Check(h => Native.erp_purchase_order(h, User, company, reference, title, date, item, qty, unitPriceHalalas, taxCode));
+    public void SubmitReceipt(string company, string reference, string po, string date, long qty)
+        => Check(h => Native.erp_receipt_submit(h, User, company, reference, po, date, qty));
+    public void SubmitInvoice(string company, string reference, string po, string date, long qty, long unitPriceHalalas)
+        => Check(h => Native.erp_invoice_submit(h, User, company, reference, po, date, qty, unitPriceHalalas));
+    public void Approve(string company, string kind, string reference)
+        => Check(h => Native.erp_document_approve(h, User, company, kind, reference));
+    public Pending Pending(string company, int limit = 50)
+    {
+        var root = JsonDocument.Parse(Read(h => Native.erp_pending(h, User, company, limit))).RootElement;
+        var a = root.GetProperty("approval").EnumerateArray().Select(e => new PendingDocument(
+            e.GetProperty("kind").GetString()!, e.GetProperty("ref").GetString()!, e.GetProperty("po").GetString()!,
+            e.GetProperty("qty").GetInt64(), e.GetProperty("unit_price_halalas").GetInt64(),
+            e.GetProperty("created_by").GetString()!, e.GetProperty("created_at").GetString()!)).ToList();
+        var u = root.GetProperty("uninvoiced").EnumerateArray().Select(e => new Uninvoiced(
+            e.GetProperty("po").GetString()!, e.GetProperty("received").GetInt64(), e.GetProperty("invoiced").GetInt64(),
+            e.GetProperty("title").GetString()!)).ToList();
+        return new Pending(a, u);
+    }
 
+    // accounts
+    public void CreateAccount(string company, string code, string nameAr, string nameEn, string type)
+        => Check(h => Native.erp_account_create(h, User, company, code, nameAr, nameEn, type));
+    public void Post(string company, string reference, string date, string debit, string credit, long amountHalalas)
+        => Check(h => Native.erp_account_post(h, User, company, reference, date, debit, credit, amountHalalas));
     public TrialBalance? TrialBalance(string company, string asOf)
     {
-        var json = Take(Native.erp_accounts_report(_h, company, asOf, 0));
+        string? json;
+        lock (_gate) json = Take(Native.erp_accounts_report(_h, User, company, asOf, 0));
         return json is null ? null : JsonSerializer.Deserialize<TrialBalance>(json, Json);
     }
 
+    // bulk load and audit
+    public void BulkBegin() => Check(h => Native.erp_bulk_begin(h, User));
+    public void BulkEnd(bool commit) => Check(h => Native.erp_bulk_end(h, commit ? 1 : 0));
+    public bool VerifyAudit(out long badId)
+    {
+        lock (_gate) return Native.erp_audit_verify(_h, User, out badId) != 0;
+    }
+    public JsonElement Events(string company, string action, int limit = 100)
+        => JsonDocument.Parse(Read(h => Native.erp_events(h, User, company, action, limit))).RootElement;
+
+    /// <summary>A second handle on the same file acting as another user (the native handle is not shared).</summary>
+    public static ErpStore As(string path, string user) => new(path, user, bootstrap: false);
+
     public void Dispose()
     {
-        if (_h != IntPtr.Zero) { Native.erp_close(_h); _h = IntPtr.Zero; }
+        lock (_gate)
+        {
+            if (_h != IntPtr.Zero) { Native.erp_close(_h); _h = IntPtr.Zero; }
+        }
     }
 }
 
