@@ -148,13 +148,7 @@ static int event(Store *s, const char *company, const char *ref, const char *act
     free(b->data);
     return ok;
 }
-static int finish_transaction(Store *s, int ok) {
-    if (ok)
-        ok = sql(s, "COMMIT");
-    if (!ok)
-        sqlite3_exec(s->db, "ROLLBACK", NULL, NULL, NULL);
-    return ok;
-}
+static int finish_transaction(Store *s, int ok) { return store_finish(s, ok); }
 static int bind(sqlite3_stmt *p, int index, const char *text) {
     return sqlite3_bind_text(p, index, text, -1, SQLITE_TRANSIENT) == SQLITE_OK;
 }
@@ -222,7 +216,7 @@ int accounts_create(Store *s, const char *company, const char *code, const char 
         (strcmp(type, "asset") && strcmp(type, "liability") && strcmp(type, "equity") &&
          strcmp(type, "revenue") && strcmp(type, "expense")))
         return fail(s, "INVALID_ACCOUNT");
-    if (!sql(s, "BEGIN IMMEDIATE"))
+    if (!store_begin(s))
         return 0;
     const char *v[] = {company, code, name_ar, name_en, type};
     int ok =
@@ -246,7 +240,7 @@ int accounts_create(Store *s, const char *company, const char *code, const char 
 int accounts_set_lock(Store *s, const char *company, const char *date) {
     if (!text_valid(company, 96, 0) || !date || (*date && !accounts_valid_date(date)))
         return fail(s, "INVALID_LOCK_DATE");
-    if (!sql(s, "BEGIN IMMEDIATE"))
+    if (!store_begin(s))
         return 0;
     const char *v[] = {company, date};
     int ok = execute(s,
@@ -291,7 +285,7 @@ int accounts_post_in_transaction(Store *s, const char *company, const char *ref,
 }
 int accounts_post(Store *s, const char *company, const char *ref, const char *date,
                   const char *debit, const char *credit, int64_t amount) {
-    if (!sql(s, "BEGIN IMMEDIATE"))
+    if (!store_begin(s))
         return 0;
     int ok = accounts_post_in_transaction(s, company, ref, date, debit, credit, amount);
     if (ok) {

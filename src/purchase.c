@@ -25,9 +25,6 @@ static int fail(Store *s, const char *message) {
     snprintf(s->error, sizeof s->error, "%s", message);
     return 0;
 }
-static int sql(Store *s, const char *q) {
-    return sqlite3_exec(s->db, q, NULL, NULL, NULL) == SQLITE_OK || fail(s, sqlite3_errmsg(s->db));
-}
 static int add(int64_t a, int64_t b, int64_t *out) {
     if ((b > 0 && a > INT64_MAX - b) || (b < 0 && a < INT64_MIN - b))
         return 0;
@@ -467,13 +464,7 @@ static int audit_document(Store *s, const char *company, const char *ref, const 
     free(b.data);
     return ok;
 }
-static int finish(Store *s, int ok) {
-    if (ok)
-        ok = sql(s, "COMMIT");
-    if (!ok)
-        sqlite3_exec(s->db, "ROLLBACK", NULL, NULL, NULL);
-    return ok;
-}
+static int finish(Store *s, int ok) { return store_finish(s, ok); }
 static int post(Store *s, const char *company, const char *ref, const char *tag, const char *date,
                 const char *debit, const char *credit, int64_t amount) {
     if (!amount)
@@ -587,7 +578,7 @@ int purchase_order(Store *s, const char *company, const char *ref, const char *t
             if (lines[j].line_no == l->line_no)
                 return fail(s, "DUPLICATE_LINE");
     }
-    if (!sql(s, "BEGIN IMMEDIATE"))
+    if (!store_begin(s))
         return 0;
     int ok = accounts_check_date(s, company, date) &&
              header(s, PURCHASE, company, ref, title, qty, lines[first_line].unit_price_halalas) &&
@@ -636,7 +627,7 @@ static int document_write(Store *s, enum Operation kind, const char *company, co
             if (lines[j].line_no == l->line_no || lines[j].order_line_no == l->order_line_no)
                 return fail(s, "DUPLICATE_LINE");
     }
-    if (!sql(s, "BEGIN IMMEDIATE"))
+    if (!store_begin(s))
         return 0;
     char *variance_account = NULL;
     int ok = accounts_check_date(s, company, date) &&
@@ -723,7 +714,7 @@ int purchase_invoice(Store *s, const char *company, const char *ref, const char 
 int purchase_set_tolerance(Store *s, const char *company, int64_t halalas) {
     if (!valid(company, 96) || halalas < 0)
         return fail(s, "INVALID_TOLERANCE");
-    if (!sql(s, "BEGIN IMMEDIATE"))
+    if (!store_begin(s))
         return 0;
     sqlite3_stmt *p = NULL;
     int ok =
@@ -773,7 +764,7 @@ int purchase_set_cost_method(Store *s, const char *company, const char *item, co
     if (!valid(company, 96) || !valid(item, 512) || !method ||
         (strcmp(method, "avg") && strcmp(method, "fifo")))
         return fail(s, "INVALID_COST_METHOD");
-    if (!sql(s, "BEGIN IMMEDIATE"))
+    if (!store_begin(s))
         return 0;
     sqlite3_stmt *p = NULL;
     int ok = prepare(s, &p,
@@ -829,7 +820,7 @@ int purchase_issue(Store *s, const char *company, const char *ref, const char *i
     if (!cost_halalas || qty <= 0 || !valid(company, 96) || !valid(ref, 96) ||
         !valid(item, 512) || !valid(expense, 96) || !accounts_valid_date(date))
         return fail(s, "INVALID_STOCK_ISSUE");
-    if (!sql(s, "BEGIN IMMEDIATE"))
+    if (!store_begin(s))
         return 0;
     sqlite3_stmt *p = NULL;
     int ok = accounts_check_date(s, company, date) &&

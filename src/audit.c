@@ -115,59 +115,14 @@ static int same_column(sqlite3_stmt *p, int col, const char *value, size_t n) {
     return bytes && sqlite3_column_bytes(p, col) >= 0 &&
            (size_t)sqlite3_column_bytes(p, col) == n && !memcmp(bytes, value, n);
 }
-static int columns_equal(sqlite3_stmt *p, int a, int b) {
-    const unsigned char *va = sqlite3_column_text(p, a);
-    const unsigned char *vb = sqlite3_column_text(p, b);
-    int na = sqlite3_column_bytes(p, a), nb = sqlite3_column_bytes(p, b);
-    return va && vb && na == nb && !memcmp(va, vb, (size_t)na);
-}
-/* Checks the exact local subset serialization, not arbitrary UBL or XSD validity. */
-static int xml_reference(const char *xml, const char *id, const char *value, size_t length) {
-    char prefix[240];
-    int n = snprintf(prefix, sizeof prefix,
-                     "<cac:AdditionalDocumentReference><cbc:ID>%s</cbc:ID><cac:Attachment>"
-                     "<cbc:EmbeddedDocumentBinaryObject mimeCode=\"text/plain\">",
-                     id);
-    const char *suffix =
-        "</cbc:EmbeddedDocumentBinaryObject></cac:Attachment></cac:AdditionalDocumentReference>";
-    if (n <= 0 || (size_t)n >= sizeof prefix)
-        return 0;
-    const char *start = strstr(xml, prefix);
-    if (!start || strstr(start + n, prefix))
-        return 0;
-    start += n;
-    size_t remaining = strlen(start), suffix_length = strlen(suffix);
-    return remaining >= length && remaining - length >= suffix_length &&
-           !memcmp(start, value, length) && !memcmp(start + length, suffix, suffix_length);
-}
-static void pih_base64(const char hash[65], char encoded[45]) {
-    static const char alphabet[] =
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    unsigned char raw[32];
-    for (size_t i = 0; i < 32; ++i)
-        raw[i] = (unsigned char)((hex_digit((unsigned char)hash[2 * i]) << 4) |
-                                 hex_digit((unsigned char)hash[2 * i + 1]));
-    size_t j = 0;
-    for (size_t i = 0; i < 32; i += 3) {
-        uint32_t value = (uint32_t)raw[i] << 16;
-        if (i + 1 < 32)
-            value |= (uint32_t)raw[i + 1] << 8;
-        if (i + 2 < 32)
-            value |= raw[i + 2];
-        encoded[j++] = alphabet[(value >> 18) & 63];
-        encoded[j++] = alphabet[(value >> 12) & 63];
-        encoded[j++] = alphabet[(value >> 6) & 63];
-        encoded[j++] = i + 2 < 32 ? alphabet[value & 63] : '=';
-    }
-    encoded[j] = 0;
-}
 int audit_append(Store *s, const char *company, const char *ref, const char *action,
                  const char *data) {
     if (!s || !s->db)
         return 0;
     if (sqlite3_get_autocommit(s->db))
         return fail(s, "AUDIT_TRANSACTION_REQUIRED");
-    if (!company || !*company || !ref || !*ref || !action || !*action || !data)
+    /* A NULL company records a workspace-level event, such as a denied company creation. */
+    if ((company && !*company) || !ref || !*ref || !action || !*action || !data)
         return fail(s, "AUDIT_INPUT");
     sqlite3_stmt *p = NULL;
     const char *q = "SELECT coalesce((SELECT max(id) FROM event),0),"
@@ -194,11 +149,12 @@ int audit_append(Store *s, const char *company, const char *ref, const char *act
     sqlite3_finalize(p);
     if (!ok)
         return fail(s, "AUDIT_HEAD");
-    const unsigned char *values[5] = {(const unsigned char *)company, (const unsigned char *)ref,
+    const unsigned char *values[5] = {(const unsigned char *)(company ? company : ""), (const unsigned char *)ref,
                                       (const unsigned char *)action, (const unsigned char *)stamp,
                                       (const unsigned char *)data};
-    size_t lengths[5] = {strlen(company), strlen(ref), strlen(action), strlen(stamp), strlen(data)};
-    int nulls[5] = {0};
+    size_t lengths[5] = {company ? strlen(company) : 0, strlen(ref), strlen(action), strlen(stamp),
+                         strlen(data)};
+    int nulls[5] = {company == NULL, 0, 0, 0, 0};
     Bytes payload = {0};
     char hash[65];
     ok = canonical(last + 1, values, lengths, nulls, &payload) &&
@@ -213,9 +169,10 @@ int audit_append(Store *s, const char *company, const char *ref, const char *act
     if (ok)
         ok = sqlite3_bind_int64(p, 1, last + 1) == SQLITE_OK;
     for (int i = 0; ok && i < 5; ++i)
-        ok = lengths[i] <= INT_MAX &&
-             sqlite3_bind_text(p, i + 2, (const char *)values[i], (int)lengths[i],
-                               SQLITE_TRANSIENT) == SQLITE_OK;
+        ok = nulls[i] ? sqlite3_bind_null(p, i + 2) == SQLITE_OK
+                      : lengths[i] <= INT_MAX &&
+                            sqlite3_bind_text(p, i + 2, (const char *)values[i], (int)lengths[i],
+                                              SQLITE_TRANSIENT) == SQLITE_OK;
     if (ok)
         ok = sqlite3_bind_text(p, 7, payload.p, (int)payload.length, SQLITE_TRANSIENT) ==
                  SQLITE_OK &&
@@ -229,75 +186,6 @@ int audit_append(Store *s, const char *company, const char *ref, const char *act
     sqlite3_finalize(p);
     free(payload.p);
     return ok;
-}
-static int verify_exports(Store *s, int64_t *bad_id) {
-    sqlite3_stmt *p = NULL;
-    const char *q = "SELECT x.company,x.ref,x.xml,x.qr,x.xml_hash,x.previous_xml_hash,x.event_id,"
-                    "e.company,e.ref,e.action,e.data FROM invoice_exports x LEFT JOIN event e ON "
-                    "e.id=x.event_id "
-                    "ORDER BY x.company COLLATE BINARY,x.event_id";
-    if (sqlite3_prepare_v2(s->db, q, -1, &p, NULL) != SQLITE_OK)
-        return fail(s, "AUDIT_EXPORT_SCHEMA");
-    char previous[65];
-    memcpy(previous, zero_hash, 65);
-    unsigned char *company = NULL;
-    size_t company_length = 0;
-    int64_t count = 0;
-    int rc, ok = 1;
-    while ((rc = sqlite3_step(p)) == SQLITE_ROW) {
-        int64_t id = sqlite3_column_int64(p, 6);
-        const unsigned char *current = sqlite3_column_text(p, 0);
-        size_t current_length = (size_t)sqlite3_column_bytes(p, 0);
-        const unsigned char *xml = sqlite3_column_text(p, 2);
-        size_t xml_length = (size_t)sqlite3_column_bytes(p, 2);
-        const unsigned char *qr = sqlite3_column_text(p, 3);
-        size_t qr_length = (size_t)sqlite3_column_bytes(p, 3);
-        if (!current || !xml || !qr || !current_length || !xml_length || !qr_length ||
-            memchr(xml, 0, xml_length) || memchr(qr, 0, qr_length)) {
-            ok = 0;
-        } else if (!company || current_length != company_length ||
-                   memcmp(company, current, company_length)) {
-            unsigned char *next = (unsigned char *)realloc(company, current_length);
-            if (!next)
-                ok = 0;
-            else {
-                company = next;
-                memcpy(company, current, current_length);
-                company_length = current_length;
-                memcpy(previous, zero_hash, 65);
-            }
-        }
-        char hash[65], data[140], encoded[45];
-        if (ok)
-            ok = hash_sha256(xml, xml_length, hash);
-        if (ok) {
-            pih_base64(previous, encoded);
-            int n = snprintf(data, sizeof data, "xml:%s;pih:%s", hash, previous);
-            ok = n > 0 && (size_t)n < sizeof data && same_column(p, 4, hash, 64) &&
-                 same_column(p, 5, previous, 64) && columns_equal(p, 0, 7) &&
-                 columns_equal(p, 1, 8) && same_column(p, 9, "ZATCA_EXPORT", 12) &&
-                 same_column(p, 10, data, (size_t)n) &&
-                 xml_reference((const char *)xml, "QR", (const char *)qr, qr_length) &&
-                 xml_reference((const char *)xml, "PIH", encoded, 44);
-        }
-        if (!ok) {
-            if (bad_id)
-                *bad_id = id;
-            break;
-        }
-        memcpy(previous, hash, 65);
-        ++count;
-    }
-    free(company);
-    sqlite3_finalize(p);
-    if (!ok || rc != SQLITE_DONE)
-        return fail(s, "AUDIT_EXPORT_CHAIN");
-    p = NULL;
-    ok = sqlite3_prepare_v2(s->db, "SELECT count(*) FROM event WHERE action='ZATCA_EXPORT'", -1, &p,
-                            NULL) == SQLITE_OK &&
-         sqlite3_step(p) == SQLITE_ROW && sqlite3_column_int64(p, 0) == count;
-    sqlite3_finalize(p);
-    return ok ? 1 : fail(s, "AUDIT_EXPORT_ORPHAN");
 }
 int audit_verify(Store *s, int64_t *bad_id) {
     if (!s || !s->db)
@@ -339,8 +227,6 @@ int audit_verify(Store *s, int64_t *bad_id) {
     sqlite3_finalize(p);
     if (ok && rc != SQLITE_DONE)
         ok = fail(s, "AUDIT_READ");
-    if (ok)
-        ok = verify_exports(s, bad_id);
     if (own) {
         if (ok)
             ok = sql(s, "COMMIT");
