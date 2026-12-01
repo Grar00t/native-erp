@@ -7,10 +7,8 @@
 
 /* Kept byte-for-byte for verification and recovery of released v1 databases. */
 int store_schema_v1(sqlite3 *db);
-int store_schema_v2(Store *store);
 int store_prepare_schema(Store *store, const char *path, int create);
-/* Build an empty reference schema without opening or migrating a user file. */
 int store_has_costing(sqlite3 *db);
+/* Build an empty reference schema without opening or migrating a user file. */
 int store_schema_reference_for_costing(Store *store, int version, int costing);
-int store_schema_reference(Store *store, int version);
 #endif

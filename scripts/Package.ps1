@@ -23,7 +23,6 @@ $legal=Join-Path $payload 'licenses\pdfium'
 $null=New-Item -ItemType Directory -Force -Path $legal
 Copy-Item "$root\.deps\win\LICENSE" $legal
 Copy-Item "$root\.deps\win\licenses" $legal -Recurse
-Copy-Item "$root\docs" $payload -Recurse
 $tests = & ctest --test-dir "$root\build-win" -C Release -V 2>&1
 if ($LASTEXITCODE) { throw 'CTest receipt failed' }
 $tests | Set-Content -Encoding UTF8 "$evidence\ctest.txt"
@@ -32,7 +31,6 @@ $receipt=[ordered]@{
     commit=$commit;utc=[DateTime]::UtcNow.ToString('o')
     tests='ctest.txt';desktop='desktop.txt'
     order_statement=[ordered]@{file='verification/order-statement.json';sha256=(Get-Sha256 (Join-Path $evidence 'order-statement.json'))}
-    purchasing_comparison=[ordered]@{file='docs/purchasing-ar.md';sha256=(Get-Sha256 (Join-Path $payload 'docs/purchasing-ar.md'))}
     sha256=[ordered]@{}
 }
 foreach($name in 'NativeERP.exe','pdf-inspect.exe','pdfium.dll'){

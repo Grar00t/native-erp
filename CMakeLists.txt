@@ -20,7 +20,7 @@ endif()
 set(PDFium_DIR "${CMAKE_SOURCE_DIR}/.deps/${platform}" CACHE PATH "PDFium package with PDFiumConfig.cmake")
 find_package(PDFium CONFIG REQUIRED)
 add_library(records src/store.c src/store_migrate.c src/recovery.c src/order.c src/dashboard_query.c
- src/purchase.c src/accounts.c src/tax.c src/zatca.c src/hash.c src/export.c src/audit.c)
+ src/purchase.c src/accounts.c src/tax.c src/hash.c src/export.c src/audit.c)
 target_include_directories(records PUBLIC src)
 if(WIN32)
  target_link_libraries(records PUBLIC winsqlite3 bcrypt)
@@ -75,22 +75,18 @@ endif()
 add_executable(audit-verify src/audit_verify.c)
 target_link_libraries(audit-verify PRIVATE records)
 if(BUILD_TESTING)
- find_package(Python3 COMPONENTS Interpreter REQUIRED)
- foreach(kind migrate_v1_v2 three_way_match price_variance valuation_avg valuation_balance fifo trial_balance period_lock zatca_tlv hash_chain)
+ foreach(kind migrate_v1_v2 three_way_match price_variance valuation_avg valuation_balance fifo trial_balance period_lock hash_chain)
   add_executable(${kind}_test tests/${kind}_test.c)
   target_link_libraries(${kind}_test PRIVATE records)
   add_test(NAME ${kind}_test COMMAND ${CMAKE_COMMAND} -Dkind=${kind}
-   -Dprogram=$<TARGET_FILE:${kind}_test> -Dpython=${Python3_EXECUTABLE}
-   -Dsource=${CMAKE_SOURCE_DIR} -P ${CMAKE_SOURCE_DIR}/tests/run-business.cmake)
+   -Dprogram=$<TARGET_FILE:${kind}_test> -P ${CMAKE_SOURCE_DIR}/tests/run-business.cmake)
  endforeach()
- set_tests_properties(zatca_tlv_test PROPERTIES LABELS "MOCK")
 endif()
 
 # Keep documentation gates independently runnable from the product regression suite.
 set(docs_build "${CMAKE_BINARY_DIR}/doc-gates")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS tests/docs/CMakeLists.txt)
 execute_process(COMMAND "${CMAKE_COMMAND}" -S "${CMAKE_SOURCE_DIR}/tests/docs" -B "${docs_build}"
- "-DPRODUCT_BUILD=${CMAKE_BINARY_DIR}" "-DTEST_PYTHON=${Python3_EXECUTABLE}" "-DBIND_CLAIMS=${BUILD_TESTING}"
  COMMAND_ERROR_IS_FATAL ANY)
 add_custom_target(check-docs ALL
  COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${docs_build}" -C "$<CONFIG>" --output-on-failure --no-tests=error
@@ -110,4 +106,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND BUILD_TESTING)
  add_test(NAME offline COMMAND sh "${CMAKE_SOURCE_DIR}/tests/net_check.sh"
   $<TARGET_FILE:net_shim> $<TARGET_FILE:net_witness> $<TARGET_FILE:pdf-inspect>
   $<TARGET_FILE:pdf_test> $<TARGET_FILE:store_test> $<TARGET_FILE:order_test> $<TARGET_FILE:recovery_test>)
+endif()
+if(BUILD_TESTING)
+ add_test(NAME integer_amounts COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_SOURCE_DIR}/tests/amounts.cmake)
 endif()

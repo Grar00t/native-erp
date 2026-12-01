@@ -170,7 +170,7 @@ static int build_schema_v2(Store *s, int costing) {
     return purchase_rebuild_valuation(s) && audit_migrate(s) && exec(s, "PRAGMA user_version=2");
 }
 
-int store_schema_v2(Store *s) {
+static int store_schema_v2(Store *s) {
     return build_schema_v2(s, 1);
 }
 
@@ -188,10 +188,6 @@ int store_schema_reference_for_costing(Store *s, int version, int costing) {
         return 0;
     }
     return 1;
-}
-
-int store_schema_reference(Store *s, int version) {
-    return store_schema_reference_for_costing(s, version, 1);
 }
 
 static int snapshot(Store *s, const char *path) {
