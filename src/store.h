@@ -9,10 +9,15 @@
 typedef struct {
     sqlite3 *db;
     char error[320];
+    char backup_path[2048]; /* Populated only when a durable v1 snapshot was published. */
+    int bulk;               /* Non-zero while erp_bulk_begin owns an outer write transaction. */
 } Store;
 enum Operation { COMPANY, CONTRACT, ACTIVATE, CLOSE_CONTRACT, PURCHASE, RECEIVE, INVOICE, JOURNAL };
 enum Scope { ALL, CONTRACTS, ORDERS, RECEIPTS, INVOICES, LEDGER, HISTORY };
 typedef int (*RowVisitor)(void *ctx, int n, const char **cells);
+/* Each public write owns one transaction: BEGIN IMMEDIATE, or a SAVEPOINT inside a bulk load. */
+int store_begin(Store *s);
+int store_finish(Store *s, int ok);
 int store_open(Store *s, const char *path);
 int store_open_existing(Store *s, const char *path);
 void store_close(Store *s);

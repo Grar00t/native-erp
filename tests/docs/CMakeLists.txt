@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.20)
+project(NativeERPDocs NONE)
+enable_testing()
+get_filename_component(root "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
+add_test(NAME G1_purge COMMAND "${CMAKE_COMMAND}" "-DROOT=${root}" -P "${CMAKE_CURRENT_SOURCE_DIR}/purge.cmake")

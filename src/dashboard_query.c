@@ -12,63 +12,104 @@ static int copy_cell(sqlite3_stmt *st, int column, char *dest, size_t size) {
     memcpy(dest, text, (size_t)n + 1);
     return 1;
 }
+static int text_query(Store *store, const char *sql, const char *company, const char *ref,
+                      char *dest, size_t size) {
+    sqlite3_stmt *st = NULL;
+    int ok = sqlite3_prepare_v2(store->db, sql, -1, &st, NULL) == SQLITE_OK &&
+             sqlite3_bind_text(st, 1, company, -1, SQLITE_TRANSIENT) == SQLITE_OK &&
+             sqlite3_bind_text(st, 2, ref, -1, SQLITE_TRANSIENT) == SQLITE_OK;
+    int rc = ok ? sqlite3_step(st) : SQLITE_ERROR;
+    dest[0] = 0;
+    if (rc == SQLITE_ROW)
+        ok = copy_cell(st, 0, dest, size);
+    else
+        ok = rc == SQLITE_DONE;
+    sqlite3_finalize(st);
+    return ok;
+}
+
+/* Counters come from kpi_summary, which triggers keep current inside each posting's
+   transaction. The preview walks the company's events newest first through the
+   event(company,id) index and stops at the fifth distinct reference. One read snapshot. */
 int dashboard_read(Store *store, const char *company, DashboardCounts *out) {
-    /* The register counts and the most recent distinct references share one read snapshot. */
-    const char *sql =
-        "WITH activity AS (SELECT ref, COUNT(*) AS n, MAX(id) AS last_id FROM event"
-        " WHERE company=?1 GROUP BY ref),"
-        " latest AS (SELECT * FROM activity ORDER BY last_id DESC LIMIT 5),"
-        " counts(k,n) AS (SELECT 0, COUNT(*) FROM company UNION ALL SELECT 1, COUNT(*) FROM "
-        "contract "
-        "UNION ALL SELECT 2, COUNT(*) FROM po UNION ALL SELECT 3, COUNT(*) FROM receipt "
-        "UNION ALL SELECT 4, COUNT(*) FROM invoice UNION ALL SELECT 5, COUNT(*) FROM journal "
-        "UNION ALL SELECT 6, COUNT(*) FROM event "
-        "UNION ALL SELECT 7, COUNT(*) FROM contract WHERE company=?1 GROUP BY company "
-        "UNION ALL SELECT 8, COUNT(*) FROM po WHERE company=?1 GROUP BY company "
-        "UNION ALL SELECT 9, COUNT(*) FROM receipt WHERE company=?1 GROUP BY company "
-        "UNION ALL SELECT 10, COUNT(*) FROM invoice WHERE company=?1 GROUP BY company "
-        "UNION ALL SELECT 11, COUNT(*) FROM journal WHERE company=?1 GROUP BY company "
-        "UNION ALL SELECT 12,COUNT(*) FROM activity)"
-        " SELECT k,n,NULL AS ref,NULL AS action,NULL AS po_ref,0 AS last_id FROM counts"
-        " UNION ALL SELECT 13,l.n,e.ref,e.action,CASE e.action WHEN 'PURCHASE' THEN e.ref"
-        " WHEN 'RECEIVE' THEN r.po WHEN 'INVOICE' THEN i.po ELSE '' END,l.last_id"
-        " FROM latest l JOIN event e ON e.id=l.last_id"
-        " LEFT JOIN receipt r ON e.action='RECEIVE' AND r.company=e.company AND r.ref=e.ref"
-        " LEFT JOIN invoice i ON e.action='INVOICE' AND i.company=e.company AND i.ref=e.ref"
-        " ORDER BY k,last_id DESC";
-    sqlite3_stmt *stmt = NULL;
     DashboardCounts next = {0};
-    int rc = sqlite3_prepare_v2(store->db, sql, -1, &stmt, NULL);
-    if (rc == SQLITE_OK)
-        rc = sqlite3_bind_text(stmt, 1, company, -1, SQLITE_TRANSIENT);
-    if (rc == SQLITE_OK) {
-        while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
-            int key = sqlite3_column_int(stmt, 0);
-            int64_t n = sqlite3_column_int64(stmt, 1);
-            if (key < DASH_KPIS)
-                next.workspace[key] = n;
-            else if (key < DASH_KPIS + DASH_CATEGORIES)
-                next.company[key - DASH_KPIS] = n;
-            else if (key == DASH_KPIS + DASH_CATEGORIES)
-                next.references = n;
-            else {
-                DashboardActivity *item = &next.recent[next.shown++];
-                if (!copy_cell(stmt, 2, item->reference, sizeof item->reference) ||
-                    !copy_cell(stmt, 3, item->action, sizeof item->action) ||
-                    !copy_cell(stmt, 4, item->order_ref, sizeof item->order_ref)) {
-                    snprintf(store->error, sizeof store->error,
-                             "Unreadable activity reference or action");
-                    sqlite3_finalize(stmt);
-                    return 0;
-                }
-                item->events = n;
-            }
+    const char *scope = company && *company ? company : NULL;
+    int own = sqlite3_get_autocommit(store->db);
+    if (own && sqlite3_exec(store->db, "BEGIN", NULL, NULL, NULL) != SQLITE_OK) {
+        snprintf(store->error, sizeof store->error, "%s", sqlite3_errmsg(store->db));
+        return 0;
+    }
+    sqlite3_stmt *st = NULL;
+    int ok = sqlite3_prepare_v2(store->db,
+                                "SELECT company,kind,n FROM kpi_summary WHERE company IN('',?1)",
+                                -1, &st, NULL) == SQLITE_OK &&
+             sqlite3_bind_text(st, 1, scope, -1, SQLITE_TRANSIENT) == SQLITE_OK;
+    int rc = SQLITE_DONE;
+    while (ok && (rc = sqlite3_step(st)) == SQLITE_ROW) {
+        const unsigned char *owner = sqlite3_column_text(st, 0);
+        int kind = sqlite3_column_int(st, 1);
+        int64_t n = sqlite3_column_int64(st, 2);
+        if (owner && !*owner) {
+            if (kind >= 0 && kind < DASH_KPIS)
+                next.workspace[kind] = n;
+        } else if (kind >= 1 && kind <= DASH_CATEGORIES) {
+            next.company[kind - 1] = n;
+        } else if (kind == 7) {
+            next.references = n;
         }
     }
-    if (rc != SQLITE_DONE)
+    ok = ok && rc == SQLITE_DONE;
+    sqlite3_finalize(st);
+    st = NULL;
+    if (ok)
+        ok = sqlite3_prepare_v2(store->db,
+                                "SELECT ref,action FROM event WHERE company=?1 ORDER BY id DESC", -1,
+                                &st, NULL) == SQLITE_OK &&
+             sqlite3_bind_text(st, 1, scope, -1, SQLITE_TRANSIENT) == SQLITE_OK;
+    while (ok && next.shown < DASH_PREVIEW_LIMIT && (rc = sqlite3_step(st)) == SQLITE_ROW) {
+        DashboardActivity item = {0};
+        if (!copy_cell(st, 0, item.reference, sizeof item.reference) ||
+            !copy_cell(st, 1, item.action, sizeof item.action)) {
+            snprintf(store->error, sizeof store->error, "Unreadable activity reference or action");
+            ok = 0;
+            break;
+        }
+        int seen = 0;
+        for (int i = 0; i < next.shown; ++i)
+            seen |= !strcmp(next.recent[i].reference, item.reference);
+        if (!seen)
+            next.recent[next.shown++] = item;
+    }
+    if (ok && next.shown < DASH_PREVIEW_LIMIT && rc != SQLITE_DONE)
+        ok = 0;
+    sqlite3_finalize(st);
+    for (int i = 0; ok && i < next.shown; ++i) {
+        DashboardActivity *item = &next.recent[i];
+        sqlite3_stmt *count = NULL;
+        ok = sqlite3_prepare_v2(store->db, "SELECT count(*) FROM event WHERE company=?1 AND ref=?2",
+                                -1, &count, NULL) == SQLITE_OK &&
+             sqlite3_bind_text(count, 1, scope, -1, SQLITE_TRANSIENT) == SQLITE_OK &&
+             sqlite3_bind_text(count, 2, item->reference, -1, SQLITE_TRANSIENT) == SQLITE_OK &&
+             sqlite3_step(count) == SQLITE_ROW;
+        if (ok)
+            item->events = sqlite3_column_int64(count, 0);
+        sqlite3_finalize(count);
+        if (!ok)
+            break;
+        if (!strcmp(item->action, "PURCHASE"))
+            snprintf(item->order_ref, sizeof item->order_ref, "%s", item->reference);
+        else if (!strcmp(item->action, "RECEIVE"))
+            ok = text_query(store, "SELECT po FROM receipt WHERE company=?1 AND ref=?2", scope,
+                            item->reference, item->order_ref, sizeof item->order_ref);
+        else if (!strcmp(item->action, "INVOICE"))
+            ok = text_query(store, "SELECT po FROM invoice WHERE company=?1 AND ref=?2", scope,
+                            item->reference, item->order_ref, sizeof item->order_ref);
+    }
+    if (!ok && !store->error[0])
         snprintf(store->error, sizeof store->error, "%s", sqlite3_errmsg(store->db));
-    sqlite3_finalize(stmt);
-    if (rc != SQLITE_DONE)
+    if (own)
+        sqlite3_exec(store->db, ok ? "COMMIT" : "ROLLBACK", NULL, NULL, NULL);
+    if (!ok)
         return 0;
     *out = next;
     return 1;

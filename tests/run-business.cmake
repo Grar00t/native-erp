@@ -1,0 +1,8 @@
+string(RANDOM LENGTH 12 ALPHABET 0123456789abcdef suffix)
+set(tmp "${CMAKE_CURRENT_BINARY_DIR}/test-${kind}-${suffix}")
+file(MAKE_DIRECTORY "${tmp}")
+execute_process(COMMAND "${program}" "${tmp}" RESULT_VARIABLE result)
+if(NOT result STREQUAL "0")
+ message(FATAL_ERROR "${kind} failed (${result}); inputs retained at ${tmp}")
+endif()
+file(REMOVE_RECURSE "${tmp}")

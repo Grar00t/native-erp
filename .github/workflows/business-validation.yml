@@ -1,0 +1,27 @@
+name: Business validation
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  linux:
+    if: github.head_ref == 'arch01/erp-depth'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Verify PDFium 8179
+        shell: bash
+        run: |
+          curl --fail --location --retry 3 -o "$RUNNER_TEMP/pdfium.tgz" https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/8179/pdfium-linux-x64.tgz
+          echo "b4766a6bf2856efbcc6c3cc7d6ae9022bdc6bb36ddc1acdd92d1f1873f773f4b  $RUNNER_TEMP/pdfium.tgz" | sha256sum --check
+          mkdir -p .deps/linux
+          tar -xf "$RUNNER_TEMP/pdfium.tgz" -C .deps/linux
+      - name: Build and run CTest
+        run: |
+          cmake -S . -B build-linux -DBUILD_TESTING=ON
+          cmake --build build-linux --parallel 4
+          ctest --test-dir build-linux --no-tests=error --output-on-failure
+          ctest --test-dir build-linux/doc-gates --no-tests=error -V

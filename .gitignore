@@ -25,3 +25,5 @@
 *.pdb
 *.so.*
 *.dylib
+/ui/**/bin/
+/ui/**/obj/
