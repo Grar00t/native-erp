@@ -11,8 +11,10 @@ int store_prepare_schema(Store *store, const char *path, int create);
 /* Optional schema parts recorded in a store; the reference schema is built with the same set. */
 #define STORE_COSTING 1
 #define STORE_EXT 2
+#define STORE_PAM 4
 int store_has_costing(sqlite3 *db);
 int store_has_ext(sqlite3 *db);
+int store_has_pam(sqlite3 *db);
 /* Build an empty reference schema without opening or migrating a user file. */
 int store_schema_reference_for_costing(Store *store, int version, int costing);
 #endif

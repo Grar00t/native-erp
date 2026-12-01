@@ -1,0 +1,231 @@
+using System;
+using System.Linq;
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Avalonia.Styling;
+using Avalonia.VisualTree;
+using NativeErp.Ui;
+using NativeErp.Ui.Core;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace NativeErp.Ui.Tests;
+
+/// <summary>PAM through the window: Department → section → queue, the scan → exception → two-custodian
+/// transfer → posting batch flow, role gating with reasons, and keyset paging from the core.</summary>
+public class PamTests(ITestOutputHelper log)
+{
+    private const string C = Workspace.Company;
+
+    private static MainWindow Open(Workspace w, string user, string queue)
+    {
+        var win = Shots.Open(w, Lang.En, ThemeVariant.Light, user);
+        win.Navigate(Page.Assets);
+        win.PamSelectQueue(queue);
+        Load(win);
+        return win;
+    }
+    private static void Load(MainWindow win)
+    {
+        for (int i = 0; i < 400; i++)
+        {
+            Shots.Settle();
+            if (win.PamLoading is null or { IsCompleted: true }) { Shots.Settle(); Shots.Settle(); return; }
+            System.Threading.Thread.Sleep(5);
+        }
+        throw new TimeoutException("PAM page did not load");
+    }
+    private static void Select(MainWindow win, long id) { _ = win.PamSelect(id); Load(win); }
+    private static T? Named<T>(MainWindow win, string name) where T : Control =>
+        win.GetVisualDescendants().OfType<T>().FirstOrDefault(c => c.Name == name);
+    private static string Reason(MainWindow win, string button) => Named<TextBlock>(win, button + "Reason")?.Text ?? "";
+
+    [AvaloniaFact]
+    public void Full_flow_from_scan_to_posted_transfer()
+    {
+        using var w = new Workspace();
+        PamSeed.Seed(w);
+
+        // The scanner cannot verify their own exception; the reason is shown under the button.
+        var scanner = Open(w, PamSeed.Inv1, "exceptions");
+        // RoomB: KU080158 scanned but registered in RoomA, TEST-KX-1 not in the register, KAIRC001267 not scanned.
+        Assert.Equal(new[] { "LOCATION_MISMATCH", "NOT_FOUND", "NOT_IN_REGISTER" }, scanner.PamRows.Select(r => r["kind"]).OrderBy(k => k).ToArray());
+        var mismatch = scanner.PamRows.Single(r => r["kind"] == "LOCATION_MISMATCH");
+        Assert.Equal(PamSeed.RoomA, mismatch["oracle_s_loc"]);
+        Assert.Equal(PamSeed.RoomB, mismatch["scanned_s_loc"]);
+        Select(scanner, mismatch.Id);
+        Assert.False(Named<Button>(scanner, "Verify")!.IsEnabled);
+        Assert.Equal(Loc.T("pam.reason.second"), Reason(scanner, "Verify"));
+        Assert.False(scanner.PamVerify(mismatch.Id));
+        Assert.Contains("SAME_PERSON", scanner.Status);
+        scanner.Close();
+
+        // A second person verifies and converts.
+        var verifier = Open(w, PamSeed.Inv2, "exceptions");
+        Select(verifier, mismatch.Id);
+        Assert.True(Named<Button>(verifier, "Verify")!.IsEnabled);
+        Assert.True(verifier.PamVerify(mismatch.Id));
+        Load(verifier);
+        Assert.True(verifier.PamConvert(mismatch.Id, "PERMANENT", "Room reassigned TEST", ""));
+        Load(verifier);
+        Assert.DoesNotContain(verifier.PamRows, r => r.Id == mismatch.Id);
+        verifier.Close();
+
+        // Origin custodian (RoomA) and destination custodian (RoomB) each see it in their queue.
+        foreach (var custodian in new[] { PamSeed.CustA, PamSeed.CustB })
+        {
+            var win = Open(w, custodian, "approvals");
+            var t = Assert.Single(win.PamRows);
+            Select(win, t.Id);
+            Assert.True(Named<Button>(win, "ApproveTransfer")!.IsEnabled);
+            Assert.True(win.PamDecide(t.Id, true, ""));
+            Load(win);
+            Assert.Empty(win.PamRows);
+            win.Close();
+        }
+
+        // The PAM administrator batches, locks and records the Oracle reference.
+        var admin = Open(w, PamSeed.PamAdmin, "batches");
+        Assert.True(admin.PamNewBatch("WORKBENCH"));
+        Load(admin);
+        var batch = Assert.Single(admin.PamRows).Id;
+        admin.PamSelectQueue("ready");
+        Load(admin);
+        var ready = Assert.Single(admin.PamRows);
+        Select(admin, ready.Id);
+        Assert.True(Named<Button>(admin, "AddToBatch")!.IsEnabled);
+        Assert.True(admin.PamAddToBatch(batch, ready.Id));
+        Assert.True(admin.PamLockBatch(batch));
+        Assert.True(admin.PamRecord(batch, ready.Id, true, "FA-TEST-1"));
+        admin.PamSelectQueue("register");
+        Load(admin);
+        Assert.Equal(PamSeed.RoomB, admin.PamRows.Single(r => r["tag"] == "KU080158")["s_loc"]);
+        admin.Close();
+
+        using var s = w.As(PamSeed.PamAdmin);
+        Assert.Equal(0, s.PamReconcile(C));
+    }
+
+    [AvaloniaFact]
+    public void Pam_only_user_starts_on_assets_without_recording_a_denial()
+    {
+        using var w = new Workspace();
+        PamSeed.Seed(w, session: false);
+        long Denials() { using var s = w.As(Workspace.Admin); return s.Events(C, "DENIED", 500).GetArrayLength(); }
+        var before = Denials();
+        var win = Shots.Open(w, Lang.En, ThemeVariant.Light, PamSeed.Inv1);
+        Load(win);
+        Assert.Equal(Page.Assets, win.CurrentPage);
+        Assert.Equal("", win.Status);
+        win.Close();
+        Assert.Equal(before, Denials());
+    }
+
+    [AvaloniaFact]
+    public void Viewer_sees_queues_but_every_action_is_disabled_with_a_reason()
+    {
+        using var w = new Workspace();
+        PamSeed.Seed(w);
+        var win = Open(w, Workspace.Viewer, "exceptions");
+        Assert.NotNull(Named<Button>(win, "NavAssets"));
+        Assert.NotEmpty(win.PamRows);
+        Select(win, win.PamRows[0].Id);
+        foreach (var name in new[] { "Verify", "Convert", "CloseTemporary", "CloseError" })
+        {
+            Assert.False(Named<Button>(win, name)!.IsEnabled, name);
+            Assert.Equal(Loc.T("reason.role"), Reason(win, name));
+        }
+        Assert.False(win.PamVerify(win.PamRows[0].Id));
+        Assert.Contains("DENIED:pam.verify", win.Status);
+        win.Close();
+
+        // A user without any PAM role does not see the module.
+        var clerk = Shots.Open(w, Lang.En, ThemeVariant.Light, Workspace.Clerk);
+        Assert.Null(Named<Button>(clerk, "NavAssets"));
+        clerk.Close();
+    }
+
+    [AvaloniaFact]
+    public void Session_scans_classify_and_close_into_exceptions()
+    {
+        using var w = new Workspace();
+        PamSeed.Seed(w, session: false);
+        var win = Open(w, PamSeed.Inv1, "session");
+        Assert.True(win.PamOpenSession(PamSeed.RoomA));
+        Assert.Equal(1, win.PamScanTag("KU080158"));
+        Assert.Equal(2, win.PamScanTag("KAIRC001267"));
+        Assert.Equal(3, win.PamScanTag("TEST-KX-9"));
+        Assert.Equal(4, win.PamScanTag("KU080158"));
+        Shots.Settle();
+        Assert.Equal("KU080158: already scanned", Named<TextBlock>(win, "ScanResult")!.Text);
+        Assert.StartsWith("Found · 1", Named<TextBlock>(win, "Session-found")!.Text);
+        Assert.StartsWith("Missing · 1", Named<TextBlock>(win, "Session-missing")!.Text); // KU080159 (normalised to RoomA)
+        Assert.True(win.PamCloseSession());
+        win.PamSelectQueue("exceptions");
+        Load(win);
+        Assert.Equal(new[] { "LOCATION_MISMATCH", "NOT_FOUND", "NOT_IN_REGISTER" }, win.PamRows.Select(r => r["kind"]).OrderBy(k => k).ToArray());
+        win.Close();
+    }
+
+    [AvaloniaFact]
+    public void Data_quality_queue_lists_the_spreadsheet_defects_and_resolves_them()
+    {
+        using var w = new Workspace();
+        PamSeed.Seed(w, session: false);
+        var win = Open(w, PamSeed.PamAdmin, "flags");
+        var rules = win.PamRows.Select(r => r["rule"]).OrderBy(r => r).ToArray();
+        Assert.Equal(new[] { "DATE_RECEIVED_UNPARSED", "NO_SERIAL_REASON", "SLOC_FORMAT", "UNTAGGED", "ZERO_COST_BUNDLED" }, rules);
+        // Paging one row at a time returns every flag once, including several flags on one asset.
+        using (var s = w.As(PamSeed.PamAdmin))
+        {
+            var seen = new System.Collections.Generic.List<string>();
+            long after = 0;
+            for (PamPage page; (page = s.PamPage(C, "", "flags", "", after, 1)).Rows.Count > 0; after = page.Rows[^1].Id)
+                seen.Add(page.Rows[0]["rule"]);
+            Assert.Equal(rules, seen.OrderBy(r => r).ToArray());
+        }
+        var zero = win.PamRows.Single(r => r["rule"] == "ZERO_COST_BUNDLED");
+        Select(win, zero.Id);
+        Assert.Equal(Loc.T("pam.rule.ZERO_COST_BUNDLED"), Named<TextBlock>(win, "RuleHelp")!.Text);
+        Assert.True(Named<Button>(win, "Component")!.IsEnabled);
+        Assert.True(win.PamResolve(zero.Long("asset"), "ZERO_COST_BUNDLED", "COMPONENT", "KU080158"));
+        Load(win);
+        Assert.DoesNotContain(win.PamRows, r => r["rule"] == "ZERO_COST_BUNDLED");
+        win.PamSelectQueue("lookups");
+        Load(win);
+        Assert.Contains(win.PamRows, r => r["raw"] == "APP;IED BIOSYST");
+        Assert.Contains(win.PamRows, r => r["raw"] == "BSIC SCIENCE");
+        Assert.True(win.PamReview("MANUFACTURER", "APP;IED BIOSYST", "APPLIED BIOSYSTEMS"));
+        Load(win);
+        Assert.DoesNotContain(win.PamRows, r => r["raw"] == "APP;IED BIOSYST");
+        win.Close();
+    }
+
+    [AvaloniaFact]
+    public void Register_pages_by_key_and_searches_on_the_server()
+    {
+        using var w = new Workspace();
+        PamSeed.Seed(w, session: false);
+        using (var a = w.As(Workspace.Admin))
+        {
+            a.BulkBegin();
+            for (int i = 0; i < 250; i++)
+                a.PamImport(C, "ENV", "bulk.xlsx", i + 1, new[] { $"TEST-B{i:D4}", "", "Bulk TEST", "", $"SN{i}", "", "", "TEST-PO-B", "1", "", PamSeed.RoomA, "", "", "", "", "" });
+            a.BulkEnd(true);
+            var first = a.PamPage(C, "", "register", "", 0, 100);
+            Assert.Equal(100, first.Rows.Count);
+            Assert.True(first.HasMore);
+            var second = a.PamPage(C, "", "register", "", first.Next!.Value, 100);
+            Assert.True(second.Rows[0].Id > first.Rows[^1].Id);
+            Assert.Single(a.PamPage(C, "", "register", "TEST-B0123", 0, 100).Rows);
+            Assert.Equal(254, a.PamSummary(C, "ENV")["assets"]);
+        }
+        var win = Open(w, PamSeed.PamAdmin, "register");
+        Assert.Equal(MainWindow.PageSize, win.PamRows.Count); // one page, not the register
+        win.PamSearch("KAIRC");
+        Load(win);
+        Assert.Equal("KAIRC001267", Assert.Single(win.PamRows)["tag"]);
+        log.WriteLine("register paged and searched on the server");
+        win.Close();
+    }
+}
