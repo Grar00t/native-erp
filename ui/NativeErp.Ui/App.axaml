@@ -8,6 +8,8 @@
         <ResourceInclude Source="avares://NativeErp.Ui/Theme/Tokens.axaml" />
       </ResourceDictionary.MergedDictionaries>
       <FontFamily x:Key="UiFont">fonts:Inter#Inter, avares://NativeErp.Ui/Assets/Fonts#Noto Sans Arabic</FontFamily>
+      <!-- Identifiers and amounts (TAG, SERIAL #, P.O., S/LOC, COST): one bundled monospace family. -->
+      <FontFamily x:Key="MonoFont">avares://NativeErp.Ui/Assets/Fonts#Noto Sans Mono, avares://NativeErp.Ui/Assets/Fonts#Noto Sans Arabic</FontFamily>
     </ResourceDictionary>
   </Application.Resources>
   <Application.Styles>
@@ -20,6 +22,15 @@
       <Setter Property="Height" Value="36" />
       <Setter Property="Padding" Value="10,0" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <!-- Control boundaries use ink2 (>= 3:1); hairline is for decorative dividers only. -->
+    <Style Selector="TextBox">
+      <Setter Property="BorderBrush" Value="{DynamicResource ControlBorder}" />
+      <Setter Property="CornerRadius" Value="{StaticResource RadiusSmall}" />
+    </Style>
+    <Style Selector="ComboBox">
+      <Setter Property="BorderBrush" Value="{DynamicResource ControlBorder}" />
+      <Setter Property="CornerRadius" Value="{StaticResource RadiusSmall}" />
     </Style>
     <Style Selector="TextBox /template/ TextBlock#PART_Watermark">
       <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
@@ -56,7 +67,7 @@
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style Selector="Button.primary:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource AccentInk}" />
+      <Setter Property="Background" Value="{DynamicResource AccentHover}" />
       <Setter Property="Foreground" Value="{DynamicResource AccentText}" />
     </Style>
     <Style Selector="Button.secondary">
@@ -93,7 +104,7 @@
       <Setter Property="BorderBrush" Value="{DynamicResource Border}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="Padding" Value="12,0" />
-      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="CornerRadius" Value="{StaticResource RadiusSmall}" />
       <Setter Property="FontSize" Value="{StaticResource TypeCaption}" />
     </Style>
     <Style Selector="Button.chip.active">

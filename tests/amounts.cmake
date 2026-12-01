@@ -1,5 +1,5 @@
 # Money is int64 halalas. Fail if a floating-point type appears in any module on an amount path.
-set(modules store store_migrate recovery order dashboard_query purchase accounts tax hash export audit audit_verify)
+set(modules store store_migrate recovery order dashboard_query purchase accounts tax hash export audit audit_verify pam pam_api)
 foreach(m IN LISTS modules)
   foreach(ext c h)
     set(path "${ROOT}/src/${m}.${ext}")

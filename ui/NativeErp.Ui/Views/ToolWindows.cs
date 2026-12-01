@@ -60,7 +60,7 @@ public sealed class PdfWindow : Window
                 {
                     Padding = new Thickness(Sp(3), Sp(2)),
                     Child = Stack(Sp(1), Text(o.Text, 14, "TextPrimary"),
-                        Ltr(Text($"#{o.Index} · {o.Left:F0},{o.Bottom:F0} – {o.Right:F0},{o.Top:F0} pt", 12, "TextSecondary"))),
+                        Ltr(Text($"#{o.Index} · {o.Left:F0},{o.Bottom:F0} – {o.Right:F0},{o.Top:F0} pt", 11, "TextSecondary"))),
                 }),
         };
         Objects.SelectionChanged += (_, _) =>
@@ -85,7 +85,7 @@ public sealed class PdfWindow : Window
         var bar = Row(Sp(2), prev, next, pageLabel);
 
         var side = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
-        var heading = Text(Loc.T("pdf.objects"), 16, "TextPrimary", FontWeight.SemiBold);
+        var heading = Text(Loc.T("pdf.objects"), 18, "TextPrimary", FontWeight.SemiBold);
         heading.Margin = new Thickness(Sp(3), Sp(3));
         side.Children.Add(heading);
         Control list = objects.Count > 0 ? Objects : Text(Loc.T("pdf.none"), 14, "TextSecondary", name: "PdfNoObjects");
@@ -135,7 +135,7 @@ public sealed class ImageWindow : Window
         rotate.Click += (_, _) => Rotate();
         flip.Click += (_, _) => Flip();
         resize.Click += (_, _) => { if (int.TryParse(width.Text, NumberStyles.None, CultureInfo.InvariantCulture, out var w)) Resize(w); };
-        var widthLabel = Text(Loc.T("image.width"), 12, "TextSecondary", FontWeight.SemiBold);
+        var widthLabel = Text(Loc.T("image.width"), 11, "TextSecondary", FontWeight.SemiBold);
         widthLabel.VerticalAlignment = _size.VerticalAlignment = VerticalAlignment.Center;
         // Fixed widths keep the toolbar's geometry identical in English and Arabic.
         rotate.Width = 120; flip.Width = 96; resize.Width = 120; widthLabel.Width = 96;

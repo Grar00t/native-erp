@@ -29,7 +29,7 @@ internal static class Ui
     {
         var b = new Border
         {
-            Child = child, Padding = new Thickness(padding), CornerRadius = new CornerRadius(8),
+            Child = child, Padding = new Thickness(padding), CornerRadius = new CornerRadius(4),
             BorderThickness = new Thickness(1),
         };
         if (name != null) b.Name = name;
@@ -61,13 +61,13 @@ internal static class Ui
     public static Control Field(string label, TextBox box, string? name = null)
     {
         if (name != null) box.Name = name;
-        return Stack(Sp(1), Text(label, 12, "TextSecondary", FontWeight.SemiBold), box);
+        return Stack(Sp(1), Text(label, 11, "TextSecondary", FontWeight.SemiBold), box);
     }
 
     /// <summary>Empty state: what is missing and the one action that fixes it.</summary>
     public static Border Empty(string title, string body, Button? action, string name)
     {
-        var s = Stack(Sp(2), Text(title, 20, "TextPrimary", FontWeight.SemiBold), Text(body, 14, "TextSecondary"));
+        var s = Stack(Sp(2), Text(title, 22, "TextPrimary", FontWeight.SemiBold), Text(body, 14, "TextSecondary"));
         if (action != null)
         {
             action.Margin = new Thickness(0, Sp(2), 0, 0);

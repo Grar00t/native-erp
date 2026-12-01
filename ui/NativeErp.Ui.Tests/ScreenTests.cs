@@ -20,7 +20,7 @@ namespace NativeErp.Ui.Tests;
 public class ScreenTests(ITestOutputHelper log)
 {
     public static IEnumerable<object[]> Screens() =>
-        new[] { "shell-empty", "home-clerk", "records", "purchasing-viewer", "accounts", "pdf-inspector", "image-processing" }
+        new[] { "shell-empty", "home-clerk", "records", "purchasing-viewer", "accounts", "pam-exceptions", "pam-session", "pdf-inspector", "image-processing" }
             .Select(s => new object[] { s });
 
     /// <summary>The window to capture and how to close everything it opened.</summary>
@@ -44,11 +44,12 @@ public class ScreenTests(ITestOutputHelper log)
     /// disabled with its reason (own document); the viewer sees purchasing actions disabled.</summary>
     private static MainWindow Build(Workspace w, string screen, Lang lang, ThemeVariant theme)
     {
-        if (screen != "shell-empty") w.SeedRecords();
+        if (screen.StartsWith("pam-", StringComparison.Ordinal)) PamSeed.Seed(w, session: screen == "pam-exceptions");
+        else if (screen != "shell-empty") w.SeedRecords();
         var user = screen switch
         {
             "home-clerk" => Workspace.Clerk, "purchasing-viewer" => Workspace.Viewer,
-            "accounts" => Workspace.Approver, _ => Workspace.Admin,
+            "accounts" => Workspace.Approver, "pam-exceptions" => PamSeed.Inv1, "pam-session" => PamSeed.Inv1, _ => Workspace.Admin,
         };
         var win = Shots.Open(w, lang, theme, user);
         switch (screen)
@@ -56,9 +57,23 @@ public class ScreenTests(ITestOutputHelper log)
             case "records": win.Navigate(Page.Records); Shots.Rows(win); win.Select("TEST-C-1"); Shots.Rows(win); break;
             case "purchasing-viewer": win.Navigate(Page.Purchasing); win.Select("TEST-PO-2"); break;
             case "accounts": win.Navigate(Page.Accounts); break;
+            case "pam-exceptions":
+                win.Navigate(Page.Assets); win.PamSelectQueue("exceptions"); PamWait(win);
+                _ = win.PamSelect(win.PamRows.First(r => r["kind"] == "LOCATION_MISMATCH").Id); PamWait(win);
+                break;
+            case "pam-session":
+                win.Navigate(Page.Assets); win.PamSelectQueue("session");
+                win.PamOpenSession(PamSeed.RoomA); win.PamScanTag("KU080158"); win.PamScanTag("KAIRC001267"); win.PamScanTag("TEST-KX-9");
+                break;
         }
         Shots.Settle();
         return win;
+    }
+
+    private static void PamWait(MainWindow win)
+    {
+        for (int i = 0; i < 400 && win.PamLoading is { IsCompleted: false }; i++) { Shots.Settle(); System.Threading.Thread.Sleep(5); }
+        Shots.Settle(); Shots.Settle();
     }
 
     [AvaloniaTheory]

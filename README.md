@@ -4,6 +4,10 @@ A desktop ERP for one or more companies in one local SQLite file. The C11 core (
 library `records`) holds companies, contracts, purchase orders, receipts, supplier invoices,
 accounts, journals, stock valuation, backup and recovery; amounts are int64 SAR halalas.
 `ui/` is an Avalonia front end over the core, loaded as `liberpcore.so` / `erpcore.dll`.
+`src/pam.c` adds property and asset management over the Oracle EBS Fixed Assets register: the
+department tag spreadsheets imported as entered with data-quality flags, inventory scans that
+never move an asset, exceptions verified by a second person, transfers approved by both
+custodians, and posting batches that record the Oracle reference (`pam_test`, `PamTests`).
 The Windows Win32 GUI (`NativeERP.exe`) remains until the Avalonia app passes all 14 desktop
 checks; it calls the core directly and does not enforce roles.
 

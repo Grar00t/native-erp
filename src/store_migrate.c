@@ -6,6 +6,7 @@
 #include "audit.h"
 #include "audit_schema.h"
 #include "ext_schema.h"
+#include "pam_schema.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -138,6 +139,22 @@ int store_has_ext(sqlite3 *db) {
     return present;
 }
 
+int store_has_pam(sqlite3 *db) {
+    sqlite3_stmt *p = NULL;
+    const char *q = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='pam_asset'";
+    int present = -1;
+    if (sqlite3_prepare_v2(db, q, -1, &p, NULL) == SQLITE_OK && sqlite3_step(p) == SQLITE_ROW)
+        present = sqlite3_column_int(p, 0);
+    sqlite3_finalize(p);
+    return present;
+}
+/* Requires the extension (users, roles). Role rows are product configuration. */
+static int install_pam(Store *s) {
+    for (size_t i = 0; pam_schema_sql[i]; ++i)
+        if (!exec(s, pam_schema_sql[i]))
+            return 0;
+    return exec(s, pam_roles_sql);
+}
 static int install_ext(Store *s) {
     for (size_t i = 0; ext_schema_sql[i]; ++i)
         if (!exec(s, ext_schema_sql[i]))
@@ -186,11 +203,12 @@ static int build_schema_v2(Store *s, int costing) {
                  "AND e.action='JOURNAL'),'1970-01-01'),1 FROM journal j;"))
         return 0;
     return purchase_rebuild_valuation(s) && audit_migrate(s) &&
-           (!(costing & STORE_EXT) || install_ext(s)) && exec(s, "PRAGMA user_version=2");
+           (!(costing & STORE_EXT) || install_ext(s)) &&
+           (!(costing & STORE_PAM) || install_pam(s)) && exec(s, "PRAGMA user_version=2");
 }
 
 static int store_schema_v2(Store *s) {
-    return build_schema_v2(s, STORE_COSTING | STORE_EXT);
+    return build_schema_v2(s, STORE_COSTING | STORE_EXT | STORE_PAM);
 }
 
 int store_schema_reference_for_costing(Store *s, int version, int costing) {
@@ -270,6 +288,11 @@ int store_prepare_schema(Store *s, const char *path, int create) {
             ok = error(s, sqlite3_errmsg(s->db));
         else if (ok && !ext)
             ok = install_ext(s) || error(s, "EXTENSION_INSTALL_FAILED");
+        int pam = ok ? store_has_pam(s->db) : 0;
+        if (ok && pam < 0)
+            ok = error(s, sqlite3_errmsg(s->db));
+        else if (ok && !pam)
+            ok = install_pam(s) || error(s, "PAM_INSTALL_FAILED");
     }
     if (ok)
         ok = exec(s, "COMMIT");

@@ -19,7 +19,7 @@ using static NativeErp.Ui.Views.Ui;
 
 namespace NativeErp.Ui;
 
-public enum Page { Home, Records, Purchasing, Accounts }
+public enum Page { Home, Records, Purchasing, Accounts, Assets }
 
 /// <summary>
 /// The shell: left navigation by module, top bar (company switcher, Ctrl+K search, language),
@@ -27,7 +27,7 @@ public enum Page { Home, Records, Purchasing, Accounts }
 /// and every call names the acting user; the C core decides. The UI only hides or disables
 /// controls the user's roles do not allow, and says why next to a disabled control.
 /// </summary>
-public sealed class MainWindow : Window
+public sealed partial class MainWindow : Window
 {
     public const int PageSize = 100;
     private readonly string _path;
@@ -84,6 +84,8 @@ public sealed class MainWindow : Window
         var companies = Companies();
         if (companies.Count > 0 && companies.All(c => c.Code != _company)) _company = companies[0].Code;
         RefreshPermissions();
+        // A user whose only module is PAM starts there instead of on a page they cannot read.
+        if (!Can("purchasing.view") && Can("pam.view")) _page = Page.Assets;
     }
 
     private void RefreshPermissions()
@@ -111,8 +113,8 @@ public sealed class MainWindow : Window
         Rebuild();
     }
 
-    public void Navigate(Page page) { _page = page; _selectedRef = null; Rebuild(); }
-    public void SelectCompany(string code) { _company = code; _selectedRef = null; RefreshPermissions(); Rebuild(); }
+    public void Navigate(Page page) { _page = page; _selectedRef = null; _pamDirty = true; _status = ""; Rebuild(); }
+    public void SelectCompany(string code) { _company = code; _selectedRef = null; _pamDept = ""; _pamDirty = true; RefreshPermissions(); Rebuild(); }
     public void SetSearch(string term)
     {
         _term = term;
@@ -153,7 +155,7 @@ public sealed class MainWindow : Window
     {
         button.IsEnabled = allowed;
         if (allowed) return button;
-        var reason = Text(Loc.T(reasonKey), 12, "TextSecondary", name: button.Name + "Reason");
+        var reason = Text(Loc.T(reasonKey), 11, "TextSecondary", name: button.Name + "Reason");
         return Stack(Sp(1), button, reason);
     }
 
@@ -205,17 +207,18 @@ public sealed class MainWindow : Window
     private Control BuildNav()
     {
         var items = new StackPanel { Spacing = Sp(1), Margin = new Thickness(Sp(3), Sp(4)) };
-        var mark = new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(6), Child = Text("N", 14, "AccentText", FontWeight.Bold) }
+        var mark = new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(2), Child = Text("N", 14, "AccentText", FontWeight.Bold) }
             .Brush(Border.BackgroundProperty, "Accent");
         ((TextBlock)mark.Child!).HorizontalAlignment = HorizontalAlignment.Center;
         ((TextBlock)mark.Child!).VerticalAlignment = VerticalAlignment.Center;
-        var name = Text(Loc.T("app"), 16, "ChromeText", FontWeight.SemiBold);
+        var name = Text(Loc.T("app"), 18, "ChromeText", FontWeight.SemiBold);
         name.VerticalAlignment = VerticalAlignment.Center;
         var brand = Row(Sp(2), mark, name);
         brand.Margin = new Thickness(Sp(2), 0, 0, Sp(6));
         items.Children.Add(brand);
         foreach (var (page, key, perm) in new[] { (Page.Home, "nav.home", "purchasing.view"), (Page.Records, "nav.records", "records.view"),
-                                                  (Page.Purchasing, "nav.purchasing", "purchasing.view"), (Page.Accounts, "nav.accounts", "accounts.view") })
+                                                  (Page.Purchasing, "nav.purchasing", "purchasing.view"), (Page.Accounts, "nav.accounts", "accounts.view"),
+                                                  (Page.Assets, "nav.assets", "pam.view") })
         {
             if (!Can(perm) && _company.Length > 0) continue; // hidden: no role grants the module
             var b = Button(Loc.T(key), "nav", "Nav" + page);
@@ -223,7 +226,7 @@ public sealed class MainWindow : Window
             b.Click += (_, _) => Navigate(page);
             items.Children.Add(b);
         }
-        var tools = Text(Loc.T("nav.tools"), 12, "ChromeMuted", FontWeight.SemiBold);
+        var tools = Text(Loc.T("nav.tools"), 11, "ChromeMuted", FontWeight.SemiBold);
         tools.Margin = new Thickness(Sp(3), Sp(6), 0, Sp(1));
         items.Children.Add(tools);
         var pdf = Button(Loc.T("tools.pdf"), "nav", "NavPdf");
@@ -232,7 +235,7 @@ public sealed class MainWindow : Window
         image.Click += async (_, _) => { var f = await Pick(); if (f != null) OpenImage(f); };
         items.Children.Add(pdf);
         items.Children.Add(image);
-        var footer = Text(Loc.T("user.label", _user), 12, "ChromeMuted", name: "UserLabel");
+        var footer = Text(Loc.T("user.label", _user), 11, "ChromeMuted", name: "UserLabel");
         footer.Margin = new Thickness(Sp(5), 0, Sp(5), Sp(4));
         footer.VerticalAlignment = VerticalAlignment.Bottom;
         var g = new Grid { Name = "Nav" };
@@ -319,10 +322,10 @@ public sealed class MainWindow : Window
         var title = Loc.T(_page switch
         {
             Page.Records => "records.title", Page.Purchasing => "purchasing.title",
-            Page.Accounts => "accounts.title", _ => "home.title",
+            Page.Accounts => "accounts.title", Page.Assets => "pam.title", _ => "home.title",
         });
-        Put(Text(title, 28, "TextPrimary", FontWeight.SemiBold, "PageTitle"), 0);
-        Put(BuildKpis(), 1);
+        Put(Text(title, 27, "TextPrimary", FontWeight.SemiBold, "PageTitle"), 0);
+        Put(_page == Page.Assets ? PamKpis() : BuildKpis(), 1);
         if (_status.Length > 0) Put(Text(_status, 14, "Danger", name: "StatusLine"), 2, 16);
 
         Control body;
@@ -334,6 +337,7 @@ public sealed class MainWindow : Window
                 Page.Records => RecordsPage(),
                 Page.Purchasing => Scroll(PurchasingPage()),
                 Page.Accounts => Scroll(AccountsPage()),
+                Page.Assets => PamPage(),
                 _ => Scroll(HomePage()),
             };
         Put(body, 3);
@@ -357,8 +361,8 @@ public sealed class MainWindow : Window
         {
             var value = k != null ? k.Workspace[i].ToString("N0", CultureInfo.InvariantCulture)
                       : _company.Length == 0 ? "0" : "—";
-            var v = Text(value, 28, "TextPrimary", FontWeight.SemiBold, "Kpi" + i);
-            var card = Card(Stack(Sp(1), Text(Loc.T(keys[i]), 12, "TextSecondary", FontWeight.SemiBold), v), "KpiCard" + i);
+            var v = Text(value, 27, "TextPrimary", FontWeight.SemiBold, "Kpi" + i);
+            var card = Card(Stack(Sp(1), Text(Loc.T(keys[i]), 11, "TextSecondary", FontWeight.SemiBold), v), "KpiCard" + i);
             card.Margin = new Thickness(i == 0 ? 0 : Sp(2), 0, i == keys.Length - 1 ? 0 : Sp(2), 0);
             grid.Children.Add(card);
         }
@@ -387,7 +391,7 @@ public sealed class MainWindow : Window
         var cancel = Button(Loc.T("form.cancel"), "secondary");
         save.Click += (_, _) => CreateCompany(code.Text ?? "", name.Text ?? "");
         cancel.Click += (_, _) => { _companyFormOpen = false; Rebuild(); };
-        return Card(Stack(Sp(4), Text(Loc.T("empty.company.action"), 20, "TextPrimary", FontWeight.SemiBold),
+        return Card(Stack(Sp(4), Text(Loc.T("empty.company.action"), 22, "TextPrimary", FontWeight.SemiBold),
             Row(Sp(4), Field(Loc.T("form.code"), code), Field(Loc.T("form.name"), name)),
             Row(Sp(2), save, cancel)), "CompanyForm", 24);
     }
@@ -407,7 +411,7 @@ public sealed class MainWindow : Window
     {
         Pending? p = null;
         try { p = _store!.Pending(_company); } catch (ErpException e) { _status = e.Message; }
-        var approvals = Stack(Sp(3), Text(Loc.T("home.approval"), 16, "TextPrimary", FontWeight.SemiBold));
+        var approvals = Stack(Sp(3), Text(Loc.T("home.approval"), 18, "TextPrimary", FontWeight.SemiBold));
         if (p == null || p.Approval.Count == 0)
             approvals.Children.Add(Text(Loc.T("home.approval.empty"), 14, "TextSecondary", name: "ApprovalEmpty"));
         else foreach (var d in p.Approval)
@@ -415,7 +419,7 @@ public sealed class MainWindow : Window
             var line = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Name = "Pending-" + d.Ref };
             var label = Stack(Sp(1),
                 Ltr(Text($"{d.Ref} · {d.Po} · ×{d.Qty}", 14, "TextPrimary", FontWeight.SemiBold)),
-                Text(Loc.T("doc." + d.Kind) + " · " + Loc.T("home.by", d.CreatedBy), 12, "TextSecondary"));
+                Text(Loc.T("doc." + d.Kind) + " · " + Loc.T("home.by", d.CreatedBy), 11, "TextSecondary"));
             line.Children.Add(label);
             var approve = Button(Loc.T("action.approve"), "primary", "Approve-" + d.Ref);
             var kind = d.Kind; var reference = d.Ref;
@@ -428,13 +432,13 @@ public sealed class MainWindow : Window
             approvals.Children.Add(new Border { Child = line, Padding = new Thickness(0, Sp(2)), BorderThickness = new Thickness(0, 1, 0, 0) }
                 .Brush(Border.BorderBrushProperty, "Border"));
         }
-        var uninvoiced = Stack(Sp(3), Text(Loc.T("home.uninvoiced"), 16, "TextPrimary", FontWeight.SemiBold));
+        var uninvoiced = Stack(Sp(3), Text(Loc.T("home.uninvoiced"), 18, "TextPrimary", FontWeight.SemiBold));
         if (p == null || p.Uninvoiced.Count == 0)
             uninvoiced.Children.Add(Text(Loc.T("home.uninvoiced.empty"), 14, "TextSecondary", name: "UninvoicedEmpty"));
         else foreach (var u in p.Uninvoiced)
         {
             var line = Stack(Sp(1), Ltr(Text(u.Po, 14, "TextPrimary", FontWeight.SemiBold)), Text(u.Title, 14, "TextSecondary"),
-                Text(Loc.T("home.received", u.Received.ToString(CultureInfo.InvariantCulture), u.Invoiced.ToString(CultureInfo.InvariantCulture)), 12, "TextSecondary"));
+                Text(Loc.T("home.received", u.Received.ToString(CultureInfo.InvariantCulture), u.Invoiced.ToString(CultureInfo.InvariantCulture)), 11, "TextSecondary"));
             line.Name = "Uninvoiced-" + u.Po;
             uninvoiced.Children.Add(new Border { Child = line, Padding = new Thickness(0, Sp(2)), BorderThickness = new Thickness(0, 1, 0, 0) }
                 .Brush(Border.BorderBrushProperty, "Border"));
@@ -569,7 +573,7 @@ public sealed class MainWindow : Window
     private Control RowView(RecordRow r)
     {
         var row = Columns(RecordWidths);
-        row.Height = 40;
+        row.Height = 32;
         row.Children.Add(Cell(Loc.T("kind." + (int)r.Kind), 0, brush: "TextSecondary"));
         var reference = Cell(r.Ref, 1, weight: FontWeight.SemiBold);
         reference.FlowDirection = FlowDirection.LeftToRight;
@@ -586,10 +590,10 @@ public sealed class MainWindow : Window
     private Control RecordsTable()
     {
         var header = Columns(RecordWidths);
-        header.Height = 36;
+        header.Height = 32;
         string[] cols = { "col.kind", "col.ref", "col.details", "col.state", "col.qty", "col.amount" };
         for (int i = 0; i < cols.Length; i++)
-            header.Children.Add(Cell(Loc.T(cols[i]), i, i >= 4, "TextSecondary", FontWeight.SemiBold, 12));
+            header.Children.Add(Cell(Loc.T(cols[i]), i, i >= 4, "TextSecondary", FontWeight.SemiBold, 11));
         var head = new Border { Child = header, BorderThickness = new Thickness(0, 0, 0, 1) }.Brush(Border.BorderBrushProperty, "Border");
 
         // ListBox uses a VirtualizingStackPanel: only visible rows have controls.
@@ -606,9 +610,9 @@ public sealed class MainWindow : Window
         list.AddHandler(ScrollViewer.ScrollChangedEvent, (_, _) =>
         {
             var sv = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(list).OfType<ScrollViewer>().FirstOrDefault();
-            if (sv != null && sv.Offset.Y + sv.Viewport.Height >= sv.Extent.Height - 40 * 20) _ = LoadNext();
+            if (sv != null && sv.Offset.Y + sv.Viewport.Height >= sv.Extent.Height - 32 * 20) _ = LoadNext();
         });
-        var count = Text(Loc.T("records.loading"), 12, "TextSecondary", name: "RecordCount");
+        var count = Text(Loc.T("records.loading"), 11, "TextSecondary", name: "RecordCount");
         count.Margin = new Thickness(Sp(3), Sp(2));
         var empty = Text(_term.Length > 0 ? Loc.T("records.nomatch") : Loc.T("records.empty.body"), 14, "TextSecondary", name: "NoMatch");
         empty.Margin = new Thickness(Sp(3), Sp(4));
@@ -647,7 +651,7 @@ public sealed class MainWindow : Window
 
     private Control RecordDetail(RecordRow? r)
     {
-        var s = Stack(Sp(3), Text(Loc.T("detail.title"), 16, "TextPrimary", FontWeight.SemiBold));
+        var s = Stack(Sp(3), Text(Loc.T("detail.title"), 18, "TextPrimary", FontWeight.SemiBold));
         if (r == null)
             s.Children.Add(Text(Loc.T("detail.none"), 14, "TextSecondary", name: "DetailEmpty"));
         else
@@ -656,7 +660,7 @@ public sealed class MainWindow : Window
             {
                 var v = Text(value, 14, "TextPrimary");
                 if (ltr) Ltr(v);
-                s.Children.Add(Stack(Sp(1), Text(Loc.T(key), 12, "TextSecondary", FontWeight.SemiBold), v));
+                s.Children.Add(Stack(Sp(1), Text(Loc.T(key), 11, "TextSecondary", FontWeight.SemiBold), v));
             }
             Pair("col.kind", Loc.T("kind." + (int)r.Kind));
             Pair("col.ref", r.Ref, true);
@@ -690,7 +694,7 @@ public sealed class MainWindow : Window
         var cancel = Button(Loc.T("form.cancel"), "secondary");
         save.Click += (_, _) => CreateContract(reference.Text ?? "", title.Text ?? "", value.Text ?? "");
         cancel.Click += (_, _) => { _contractFormOpen = false; Rebuild(); };
-        return Card(Stack(Sp(4), Text(Loc.T("records.new"), 16, "TextPrimary", FontWeight.SemiBold),
+        return Card(Stack(Sp(4), Text(Loc.T("records.new"), 18, "TextPrimary", FontWeight.SemiBold),
             Row(Sp(4), Field(Loc.T("contract.ref"), reference), Field(Loc.T("contract.title"), title), Field(Loc.T("contract.value"), value)),
             Row(Sp(2), save, cancel)), "ContractForm");
     }
@@ -739,10 +743,10 @@ public sealed class MainWindow : Window
     {
         var table = new StackPanel { Name = "RecordsTable" };
         var header = Columns(RecordWidths);
-        header.Height = 36;
+        header.Height = 32;
         string[] cols = { "col.kind", "col.ref", "col.details", "col.state", "col.qty", "col.amount" };
         for (int i = 0; i < cols.Length; i++)
-            header.Children.Add(Cell(Loc.T(cols[i]), i, i >= 4, "TextSecondary", FontWeight.SemiBold, 12));
+            header.Children.Add(Cell(Loc.T(cols[i]), i, i >= 4, "TextSecondary", FontWeight.SemiBold, 11));
         table.Children.Add(new Border { Child = header, BorderThickness = new Thickness(0, 0, 0, 1) }.Brush(Border.BorderBrushProperty, "Border"));
         foreach (var r in rows)
         {
@@ -779,7 +783,7 @@ public sealed class MainWindow : Window
             f.Margin = new Thickness(0, 0, Sp(4), Sp(3));
             fields.Children.Add(f);
         }
-        return Card(Stack(Sp(3), Text(Loc.T("purchasing.new"), 16, "TextPrimary", FontWeight.SemiBold), fields, Row(Sp(2), save, cancel)), "OrderForm");
+        return Card(Stack(Sp(3), Text(Loc.T("purchasing.new"), 18, "TextPrimary", FontWeight.SemiBold), fields, Row(Sp(2), save, cancel)), "OrderForm");
     }
 
     public bool CreateOrder(string reference, string item, string title, string qty, string price, string date)
@@ -822,14 +826,14 @@ public sealed class MainWindow : Window
             s.Children.Add(Text(Loc.T("detail.none"), 14, "TextSecondary", name: "DetailEmpty"));
             return Card(s, "DetailPane");
         }
-        s.Children.Add(Ltr(Text(o.PurchaseOrder, 16, "TextPrimary", FontWeight.SemiBold)));
+        s.Children.Add(Ltr(Text(o.PurchaseOrder, 18, "TextPrimary", FontWeight.SemiBold)));
         s.Children.Add(Text(o.Description, 14, "TextSecondary"));
         s.Children.Add(Progress(o));
         s.Children.Add(Text(Loc.T("po.price") + ": " + Money.Format(o.UnitPriceHalalas), 14, "TextSecondary"));
 
         void Docs(string key, List<OrderDocument> docs, bool priced)
         {
-            s.Children.Add(Text(Loc.T(key), 12, "TextSecondary", FontWeight.SemiBold));
+            s.Children.Add(Text(Loc.T(key), 11, "TextSecondary", FontWeight.SemiBold));
             if (docs.Count == 0) s.Children.Add(Text(Loc.T("po.none"), 14, "TextSecondary"));
             foreach (var d in docs)
                 s.Children.Add(Ltr(Text(priced ? $"{d.Reference}  ×{d.Quantity}  @ {Money.Format(d.UnitPriceHalalas)}" : $"{d.Reference}  ×{d.Quantity}", 14, "TextPrimary")));
@@ -842,7 +846,7 @@ public sealed class MainWindow : Window
         var waiting = pending?.Approval.Where(d => d.Po == o.PurchaseOrder).ToList() ?? new();
         if (waiting.Count > 0)
         {
-            s.Children.Add(Text(Loc.T("po.pending"), 12, "TextSecondary", FontWeight.SemiBold));
+            s.Children.Add(Text(Loc.T("po.pending"), 11, "TextSecondary", FontWeight.SemiBold));
             foreach (var d in waiting)
                 s.Children.Add(Ltr(Text($"{d.Ref}  ×{d.Qty}  · {d.CreatedBy}", 14, "TextPrimary")));
         }
@@ -893,11 +897,11 @@ public sealed class MainWindow : Window
         foreach (var (key, value) in new[] { ("po.ordered", o.Ordered), ("po.received", o.Received), ("po.invoiced", o.Invoiced) })
         {
             var label = new DockPanel();
-            var n = Text(value.ToString(CultureInfo.InvariantCulture), 12, "TextPrimary", FontWeight.SemiBold);
+            var n = Text(value.ToString(CultureInfo.InvariantCulture), 11, "TextPrimary", FontWeight.SemiBold);
             n.FlowDirection = FlowDirection.LeftToRight;
             DockPanel.SetDock(n, Dock.Right);
             label.Children.Add(n);
-            label.Children.Add(Text(Loc.T(key), 12, "TextSecondary"));
+            label.Children.Add(Text(Loc.T(key), 11, "TextSecondary"));
             var track = new Border { Height = 6, CornerRadius = new CornerRadius(3) }.Brush(Border.BackgroundProperty, "SurfaceAlt");
             var fill = new Border { Height = 6, CornerRadius = new CornerRadius(3) }.Brush(Border.BackgroundProperty, "Accent");
             var ratio = o.Ordered == 0 ? 0 : (int)(value * 1000 / o.Ordered);
@@ -933,10 +937,10 @@ public sealed class MainWindow : Window
         var widths = new[] { new GridLength(160), new GridLength(1, GridUnitType.Star), new GridLength(110), new GridLength(150), new GridLength(150) };
         var table = new StackPanel { Name = "TrialBalanceTable" };
         var header = Columns(widths);
-        header.Height = 36;
+        header.Height = 32;
         string[] cols = { "col.code", "col.name", "col.type", "col.debit", "col.credit" };
         for (int i = 0; i < cols.Length; i++)
-            header.Children.Add(Cell(Loc.T(cols[i]), i, i >= 3, "TextSecondary", FontWeight.SemiBold, 12));
+            header.Children.Add(Cell(Loc.T(cols[i]), i, i >= 3, "TextSecondary", FontWeight.SemiBold, 11));
         table.Children.Add(new Border { Child = header, BorderThickness = new Thickness(0, 0, 0, 1) }.Brush(Border.BorderBrushProperty, "Border"));
         foreach (var a in rows)
         {

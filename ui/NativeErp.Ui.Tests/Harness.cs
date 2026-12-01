@@ -77,6 +77,46 @@ public sealed class Workspace : IDisposable
     }
 }
 
+/// <summary>PAM fixtures: two departments, two locations with different custodians, rows carrying the
+/// spreadsheet defects seen in the department files, and one closed inventory session.</summary>
+public static class PamSeed
+{
+    public const string Inv1 = "TEST-inv-1", Inv2 = "TEST-inv-2", CustA = "TEST-cust-a", CustB = "TEST-cust-b", PamAdmin = "TEST-pam-admin";
+    public const string RoomA = "1.CM.01.380", RoomB = "1.CB.GR.304";
+
+    public static void Seed(Workspace w, bool session = true)
+    {
+        w.SeedCompany();
+        using (var s = w.As(Workspace.Admin))
+        {
+            foreach (var (u, role) in new[] { (Inv1, "inventory"), (Inv2, "inventory"), (CustA, "custodian"), (CustB, "custodian"), (PamAdmin, "pam_admin") })
+            {
+                s.AddUser(u, u);
+                s.Grant(u, Workspace.Company, role);
+            }
+            s.PamDepartmentAdd(Workspace.Company, "ENV", "Environmental", "البيئة");
+            s.PamDepartmentAdd(Workspace.Company, "FIRE", "Fire Department", "إدارة الإطفاء");
+            s.PamLocationAdd(Workspace.Company, RoomA, "BASIC SCIENCE", "ENV", CustA);
+            s.PamLocationAdd(Workspace.Company, RoomB, "BASIC SCIENCE", "ENV", CustB);
+        }
+        using (var a = w.As(PamAdmin))
+        {
+            string[] Row(string tag, string desc, string serial, string maker, string po, string cost, string mloc, string sloc, string received) =>
+                new[] { tag, "TEST-ST-1", desc, "", serial, maker, "TEST-CC", po, cost, mloc, sloc, received, "", "TEST-CAT", "JULY", "JUND" };
+            a.PamImport(Workspace.Company, "ENV", "environmental.xlsx", 1, Row("KU080158", "Microscope TEST", "SN-1", "APP;IED BIOSYST", "TEST-PO-7", "4,500.00", "BSIC SCIENCE", RoomA, "15-Feb-15"));
+            a.PamImport(Workspace.Company, "ENV", "environmental.xlsx", 2, Row("KU080159", "Monitor TEST", "N/A", "MOLECWLAR DEV", "TEST-PO-7", "0", "BASIC SCIENCE", "1.CM.01. 380", "15-Feb-15"));
+            a.PamImport(Workspace.Company, "ENV", "environmental.xlsx", 3, Row("N/A", "CPU TEST", "SN-3", "APP;IED BIOSYST", "TEST-PO-8", "100", "BASIC SCIENCE", RoomB, "not a date"));
+            a.PamImport(Workspace.Company, "ENV", "environmental.xlsx", 4, Row("KAIRC001267", "Centrifuge TEST", "SN-4", "MOLECWLAR DEV", "TEST-PO-9", "250", "BASIC SCIENCE", RoomB, ""));
+        }
+        if (!session) return;
+        using var inv = w.As(Inv1);
+        var id = inv.PamSessionOpen(Workspace.Company, RoomB);
+        inv.PamScan(Workspace.Company, id, "KU080158", "test");
+        inv.PamScan(Workspace.Company, id, "TEST-KX-1", "test");
+        inv.PamSessionClose(Workspace.Company, id);
+    }
+}
+
 public static class Shots
 {
     public static readonly string Root = FindRoot();

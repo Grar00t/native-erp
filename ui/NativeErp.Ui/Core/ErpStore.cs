@@ -65,7 +65,7 @@ public enum SearchMode { List = 0, Reference = 1, Text = 2 }
 
 /// <summary>Owns one native Store handle for one acting user. Every figure shown by the UI comes
 /// through here, and every call is permission-checked by the C core.</summary>
-public sealed class ErpStore : IDisposable
+public sealed partial class ErpStore : IDisposable
 {
     private static readonly JsonSerializerOptions Json = new() { NumberHandling = JsonNumberHandling.AllowReadingFromString };
     private IntPtr _h;

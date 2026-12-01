@@ -153,3 +153,6 @@ License: OFL-1.1
 
 License: GPL-3+
 License-Reference: /usr/share/common-licenses/GPL-3
+
+NotoSansMono-Regular.ttf and NotoSansMono-Bold.ttf: Noto Sans Mono, SIL Open Font License 1.1,
+copied from the Ubuntu 24.04 package fonts-noto-mono (sha256 6b692c4b...e29f and b22563d5...e21e).
