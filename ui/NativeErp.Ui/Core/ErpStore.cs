@@ -69,12 +69,23 @@ public sealed class ErpStore : IDisposable
 {
     private static readonly JsonSerializerOptions Json = new() { NumberHandling = JsonNumberHandling.AllowReadingFromString };
     private IntPtr _h;
-    private readonly object _gate = new();
+    private readonly object _gate;
+    private readonly bool _owns = true;
     public string User { get; }
+
+    private ErpStore(IntPtr handle, object gate, string user)
+    {
+        _h = handle; _gate = gate; User = user; _owns = false;
+    }
+
+    /// <summary>The same native handle (and so the same transaction) acting as another user.
+    /// The view does not own the handle; dispose the original.</summary>
+    public ErpStore ActAs(string user) => new(_h, _gate, user);
 
     /// <param name="bootstrap">When the store has no users yet, make <paramref name="user"/> its administrator.</param>
     public ErpStore(string path, string user, bool bootstrap = true)
     {
+        _gate = new object();
         User = user;
         _h = Native.erp_open(path);
         if (_h == IntPtr.Zero || Native.erp_is_open(_h) == 0)
@@ -218,6 +229,7 @@ public sealed class ErpStore : IDisposable
 
     public void Dispose()
     {
+        if (!_owns) return;
         lock (_gate)
         {
             if (_h != IntPtr.Zero) { Native.erp_close(_h); _h = IntPtr.Zero; }

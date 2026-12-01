@@ -194,9 +194,12 @@ static int group_amount(Store *s, const char *company, const char *receipt, cons
 static int movement_group(Store *s, const char *company, const char *item, const char *receipt,
                           int64_t *rounding) {
     sqlite3_stmt *p = NULL;
-    if (!prepare(s, &p, "SELECT coalesce(i.qty,0),coalesce(i.value_halalas,0),"
-                        "coalesce(m.cost_method,'avg') FROM (SELECT ?1 AS company,?2 AS item) k "
-                        "LEFT JOIN stock_positions i USING(company,item) LEFT JOIN item_cost_methods m USING(company,item)"))
+    /* Scalar subqueries with both keys let SQLite search the view by primary key; joining it
+       to a constant row materialized every company's inventory on each receipt line. */
+    if (!prepare(s, &p, "SELECT coalesce((SELECT qty FROM stock_positions WHERE company=?1 AND "
+                        "item=?2),0),coalesce((SELECT value_halalas FROM stock_positions WHERE "
+                        "company=?1 AND item=?2),0),coalesce((SELECT cost_method FROM "
+                        "item_cost_methods WHERE company=?1 AND item=?2),'avg')"))
         return 0;
     int ok = text(p, 1, company) && text(p, 2, item);
     int rc = ok ? sqlite3_step(p) : SQLITE_ERROR;
@@ -510,6 +513,23 @@ static int inventory_matches_journal(Store *s, const char *company) {
     if (!ok)
         return 0;
 
+    /* With the schema extension, account_balance holds the net INVENTORY balance, kept by a
+       trigger on journal_lines in this same transaction: one indexed row instead of a scan of
+       the company's whole journal on every receipt. */
+    if (store_has_ext(s->db) == 1) {
+        int64_t balance = 0;
+        ok = prepare(s, &p, "SELECT balance_halalas FROM account_balance WHERE company=? AND "
+                            "account='INVENTORY'") &&
+             text(p, 1, company);
+        rc = ok ? sqlite3_step(p) : SQLITE_ERROR;
+        if (rc == SQLITE_ROW)
+            balance = sqlite3_column_int64(p, 0);
+        ok = ok && (rc == SQLITE_ROW || rc == SQLITE_DONE);
+        sqlite3_finalize(p);
+        if (!ok)
+            return fail(s, sqlite3_errmsg(s->db));
+        return balance == carrying || fail(s, "INVENTORY_BALANCE_MISMATCH");
+    }
     /* Cancel debits against carrying value plus credits. Lifetime debit or credit
        turnover can exceed INT64_MAX even with a representable net balance. */
     sqlite3_stmt *debits = NULL, *credits = NULL;

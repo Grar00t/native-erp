@@ -20,7 +20,25 @@ namespace NativeErp.Ui.Tests;
 public class ScreenTests(ITestOutputHelper log)
 {
     public static IEnumerable<object[]> Screens() =>
-        new[] { "shell-empty", "home-clerk", "records", "purchasing-viewer", "accounts" }.Select(s => new object[] { s });
+        new[] { "shell-empty", "home-clerk", "records", "purchasing-viewer", "accounts", "pdf-inspector", "image-processing" }
+            .Select(s => new object[] { s });
+
+    /// <summary>The window to capture and how to close everything it opened.</summary>
+    private static (Window Shot, Action Close) Open(Workspace w, string screen, Lang lang, ThemeVariant theme)
+    {
+        if (screen is "pdf-inspector" or "image-processing")
+        {
+            var main = Shots.Open(w, lang, theme);
+            Window tool = screen == "pdf-inspector"
+                ? main.OpenPdf(ToolTests.WritePdf(w.Dir))!
+                : main.OpenImage(ToolTests.WritePng(w.Dir, 640, 400))!;
+            if (tool is Views.PdfWindow pdf) pdf.Objects.SelectedIndex = 0;
+            Shots.Settle();
+            return (tool, () => { tool.Close(); main.Close(); });
+        }
+        var win = Build(w, screen, lang, theme);
+        return (win, win.Close);
+    }
 
     /// <summary>Each screen with the user whose role it shows: the clerk sees an Approve control
     /// disabled with its reason (own document); the viewer sees purchasing actions disabled.</summary>
@@ -53,7 +71,7 @@ public class ScreenTests(ITestOutputHelper log)
         foreach (var (theme, tname) in new[] { (ThemeVariant.Light, "light"), (ThemeVariant.Dark, "dark") })
         {
             using var w = new Workspace();
-            var win = Build(w, screen, lang, theme);
+            var (win, close) = Open(w, screen, lang, theme);
             var name = $"{screen}-{(lang == Lang.En ? "en" : "ar")}-{tname}";
             Shots.Save(win, name);
             var frame = Shots.Frame(win);
@@ -98,7 +116,7 @@ public class ScreenTests(ITestOutputHelper log)
                     .Where(c => c.Name != null && !c.Name.StartsWith("Row-") && c.TemplatedParent == null && c.IsEffectivelyVisible
                                 && c is Border or Grid or ScrollViewer or TextBox or UniformGrid)
                     .GroupBy(c => c.Name!).ToDictionary(g => g.Key, g => Tree.Bounds(g.First(), win));
-            win.Close();
+            close();
         }
 
         // Mirror: each named container in AR sits at W - (x + w) of its EN position with the same width.

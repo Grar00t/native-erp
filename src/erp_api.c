@@ -11,6 +11,7 @@
 #include "purchase.h"
 #include "store.h"
 #include <stdarg.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -80,10 +81,32 @@ static char *finish(Json *j) {
     return j->data;
 }
 
+/* Diagnostics: with ERP_PROFILE_MS=<n>, statements slower than n ms are appended to the file
+   named by ERP_PROFILE_FILE (or stderr). */
+static int profile(unsigned type, void *ctx, void *statement, void *elapsed_ns) {
+    (void)type;
+    sqlite3_int64 ns = *(sqlite3_int64 *)elapsed_ns;
+    if (ns >= (sqlite3_int64)(intptr_t)ctx * 1000000) {
+        char *sql = sqlite3_expanded_sql((sqlite3_stmt *)statement);
+        const char *path = getenv("ERP_PROFILE_FILE");
+        FILE *out = path && *path ? fopen(path, "a") : stderr;
+        if (out) {
+            fprintf(out, "[erp-profile] %.3f ms %.300s\n", ns / 1e6, sql ? sql : "?");
+            if (out != stderr)
+                fclose(out);
+        }
+        sqlite3_free(sql);
+    }
+    return 0;
+}
+
 ERP_API Store *erp_open(const char *path) {
     Store *s = calloc(1, sizeof *s);
     if (s && !store_open(s, path) && !s->error[0])
         snprintf(s->error, sizeof s->error, "OPEN_FAILED");
+    const char *threshold = getenv("ERP_PROFILE_MS");
+    if (s && s->db && threshold && *threshold)
+        sqlite3_trace_v2(s->db, SQLITE_TRACE_PROFILE, profile, (void *)(intptr_t)atoi(threshold));
     return s;
 }
 ERP_API int erp_is_open(const Store *s) { return s && s->db; }

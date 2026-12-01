@@ -65,6 +65,8 @@ static int open_store(Store *s, const char *path, int create) {
         return 0;
     }
     sqlite3_busy_timeout(s->db, 5000);
+    /* 64 MiB page cache per connection (SQLite's default is about 2 MiB). */
+    sqlite3_exec(s->db, "PRAGMA cache_size=-65536", NULL, NULL, NULL);
     int ok = store_prepare_schema(s, path, create);
     if (!ok) store_close(s);
     return ok;

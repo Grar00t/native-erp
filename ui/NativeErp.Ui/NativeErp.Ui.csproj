@@ -16,6 +16,7 @@
     <PackageReference Include="Avalonia.Skia" Version="$(AvaloniaVersion)" />
   </ItemGroup>
   <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)../../.deps/linux/lib/libpdfium.so" Condition="Exists('$(MSBuildThisFileDirectory)../../.deps/linux/lib/libpdfium.so')" CopyToOutputDirectory="PreserveNewest" Link="libpdfium.so" />
     <None Include="$(ErpCoreDir)/liberpcore.so" Condition="Exists('$(ErpCoreDir)/liberpcore.so')" CopyToOutputDirectory="PreserveNewest" Link="liberpcore.so" />
     <None Include="$(ErpCoreDir)/Release/erpcore.dll" Condition="Exists('$(ErpCoreDir)/Release/erpcore.dll')" CopyToOutputDirectory="PreserveNewest" Link="erpcore.dll" />
   </ItemGroup>

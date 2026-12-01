@@ -85,8 +85,9 @@ int main(int argc, char **argv) {
     CHECK(!order_read(&db, "B", "PO-%") && !strcmp(db.error, "ORDER_NOT_FOUND"));
     CHECK(store_write(&db, PURCHASE, "B", "أمر'١", "نص \"مراجع\"\\سطر\nثانٍ\t",
                       "9223372036854775807", "1"));
+    /* Refused either by the valuation arithmetic or by the int64 running balance. */
     CHECK(!store_write(&db, RECEIVE, "B", "ر", "أمر'١", "9223372036854775807", "") &&
-          strstr(db.error, "VALUATION_OVERFLOW"));
+          (strstr(db.error, "VALUATION_OVERFLOW") || strstr(db.error, "AMOUNT_OVERFLOW")));
     /* The maximum unit count and value both fit in a company with no other holdings. */
     CHECK(store_write(&db, COMPANY, "MAX", "Integer boundary", "", "", ""));
     CHECK(store_write(&db, PURCHASE, "MAX", "أمر'١", "نص \"مراجع\"\\سطر\nثانٍ\t",

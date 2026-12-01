@@ -11,6 +11,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using NativeErp.Ui.Core;
 using NativeErp.Ui.Views;
@@ -156,6 +157,25 @@ public sealed class MainWindow : Window
         return Stack(Sp(1), button, reason);
     }
 
+    // ---- document tools ------------------------------------------------------------------------
+    private async Task<string?> Pick()
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions { AllowMultiple = false });
+        return files.Count > 0 ? files[0].TryGetLocalPath() : null;
+    }
+
+    public Views.PdfWindow? OpenPdf(string path)
+    {
+        try { var w = new Views.PdfWindow(path); w.Show(); return w; }
+        catch (InvalidOperationException e) { _status = Loc.T("error", e.Message); Rebuild(); return null; }
+    }
+
+    public Views.ImageWindow? OpenImage(string path)
+    {
+        try { var w = new Views.ImageWindow(path); w.Show(); return w; }
+        catch (InvalidOperationException e) { _status = Loc.T("error", e.Message); Rebuild(); return null; }
+    }
+
     // ---- layout ----------------------------------------------------------------------------
     public void Rebuild()
     {
@@ -203,6 +223,15 @@ public sealed class MainWindow : Window
             b.Click += (_, _) => Navigate(page);
             items.Children.Add(b);
         }
+        var tools = Text(Loc.T("nav.tools"), 12, "ChromeMuted", FontWeight.SemiBold);
+        tools.Margin = new Thickness(Sp(3), Sp(6), 0, Sp(1));
+        items.Children.Add(tools);
+        var pdf = Button(Loc.T("tools.pdf"), "nav", "NavPdf");
+        pdf.Click += async (_, _) => { var f = await Pick(); if (f != null) OpenPdf(f); };
+        var image = Button(Loc.T("tools.image"), "nav", "NavImage");
+        image.Click += async (_, _) => { var f = await Pick(); if (f != null) OpenImage(f); };
+        items.Children.Add(pdf);
+        items.Children.Add(image);
         var footer = Text(Loc.T("user.label", _user), 12, "ChromeMuted", name: "UserLabel");
         footer.Margin = new Thickness(Sp(5), 0, Sp(5), Sp(4));
         footer.VerticalAlignment = VerticalAlignment.Bottom;

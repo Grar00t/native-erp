@@ -16,10 +16,11 @@ static const char *const ext_schema_sql[] = {
 
     /* kind: 0 companies, 1 contracts, 2 purchase orders, 3 receipts, 4 invoices,
        5 journal entries, 6 events, 7 distinct event references. company '' is the workspace. */
+    /* typeof() checks abort a transaction whose arithmetic would have left integers. */
     "CREATE TABLE kpi_summary(company TEXT NOT NULL,kind INTEGER NOT NULL,"
-    "n INTEGER NOT NULL CHECK(n>=0),PRIMARY KEY(company,kind)) WITHOUT ROWID;"
+    "n INTEGER NOT NULL CHECK(typeof(n)='integer' AND n>=0),PRIMARY KEY(company,kind)) WITHOUT ROWID;"
     "CREATE TABLE account_balance(company TEXT NOT NULL,account TEXT NOT NULL,"
-    "debit_halalas INTEGER NOT NULL,credit_halalas INTEGER NOT NULL,"
+    "balance_halalas INTEGER NOT NULL CHECK(typeof(balance_halalas)='integer'),"
     "PRIMARY KEY(company,account)) WITHOUT ROWID;"
     "CREATE INDEX event_ref ON event(company,ref);",
 
@@ -65,11 +66,16 @@ static const char *const ext_schema_sql[] = {
     "UPDATE po_open SET invoiced=invoiced+NEW.qty WHERE company=NEW.company AND po=NEW.po;"
     "DELETE FROM po_open WHERE company=NEW.company AND po=NEW.po AND received<=invoiced;END;",
 
+    /* A posting whose running account balance would leave int64 is refused when written. */
+    "CREATE TRIGGER balance_overflow BEFORE INSERT ON journal_lines WHEN typeof(coalesce((SELECT "
+    "balance_halalas FROM account_balance WHERE company=NEW.company AND "
+    "account=coalesce(NEW.account_code,NEW.account_text)),0)+NEW.debit_halalas-"
+    "NEW.credit_halalas)<>'integer' BEGIN SELECT RAISE(ABORT,'AMOUNT_OVERFLOW');END;"
     "CREATE TRIGGER balance_line AFTER INSERT ON journal_lines BEGIN "
     "INSERT OR IGNORE INTO account_balance "
-    "VALUES(NEW.company,coalesce(NEW.account_code,NEW.account_text),0,0);"
-    "UPDATE account_balance SET debit_halalas=debit_halalas+NEW.debit_halalas,"
-    "credit_halalas=credit_halalas+NEW.credit_halalas WHERE company=NEW.company AND "
+    "VALUES(NEW.company,coalesce(NEW.account_code,NEW.account_text),0);"
+    "UPDATE account_balance SET balance_halalas=balance_halalas+NEW.debit_halalas-"
+    "NEW.credit_halalas WHERE company=NEW.company AND "
     "account=coalesce(NEW.account_code,NEW.account_text);END;",
 
     /* Substring search (case-insensitive for ASCII, literal for Arabic) through a trigram
@@ -159,7 +165,7 @@ static const char ext_backfill_sql[] =
     "INSERT INTO kpi_summary SELECT company,7,count(DISTINCT ref) FROM event WHERE company IS NOT "
     "NULL GROUP BY company;"
     "INSERT INTO account_balance SELECT company,coalesce(account_code,account_text),"
-    "sum(debit_halalas),sum(credit_halalas) FROM journal_lines GROUP BY 1,2;"
+    "sum(debit_halalas-credit_halalas) FROM journal_lines GROUP BY 1,2;"
     "INSERT INTO search_fts(rowid,company,kind,ref,details,state,qty,amount) "
     "SELECT rowid*8+1,company,1,ref,title,state,'',value FROM contract;"
     "INSERT INTO search_fts(rowid,company,kind,ref,details,state,qty,amount) "

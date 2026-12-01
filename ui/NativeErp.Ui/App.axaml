@@ -24,9 +24,22 @@
     <Style Selector="TextBox /template/ TextBlock#PART_Watermark">
       <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
     </Style>
+    <Style Selector="ListBox.table">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
     <Style Selector="ListBox.table ListBoxItem">
       <Setter Property="Padding" Value="0" />
       <Setter Property="MinHeight" Value="0" />
+    </Style>
+    <!-- Selected and hovered rows use the Selection token so secondary text keeps 4.5:1. -->
+    <Style Selector="ListBox.table ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SurfaceAlt}" />
+    </Style>
+    <Style Selector="ListBox.table ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Selection}" />
+    </Style>
+    <Style Selector="ListBox.table ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Selection}" />
     </Style>
     <Style Selector="ComboBox">
       <Setter Property="Height" Value="36" />
