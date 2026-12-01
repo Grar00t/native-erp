@@ -1,0 +1,118 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless.XUnit;
+using Avalonia.Media;
+using Avalonia.Styling;
+using NativeErp.Ui;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace NativeErp.Ui.Tests;
+
+/// <summary>
+/// Gate P3, per screen: PNGs in EN/AR x light/dark with a sha256 manifest, pixel-sampled contrast,
+/// text bounds inside containers, and the AR layout as the mirror of the EN layout.
+/// </summary>
+public class ScreenTests(ITestOutputHelper log)
+{
+    public static IEnumerable<object[]> Screens() =>
+        new[] { "shell-empty", "records", "purchasing", "accounts" }.Select(s => new object[] { s });
+
+    private static MainWindow Build(Workspace w, string screen, Lang lang, ThemeVariant theme)
+    {
+        if (screen != "shell-empty") w.SeedRecords();
+        var win = Shots.Open(w, lang, theme);
+        switch (screen)
+        {
+            case "records": win.Navigate(Page.Records); win.Select("TEST-C-1"); break;
+            case "purchasing": win.Navigate(Page.Purchasing); win.Select("TEST-PO-1"); break;
+            case "accounts": win.Navigate(Page.Accounts); break;
+        }
+        Shots.Settle();
+        return win;
+    }
+
+    [AvaloniaTheory]
+    [MemberData(nameof(Screens))]
+    public void Screen_renders_and_passes_pixel_and_layout_checks(string screen)
+    {
+        var geometry = new Dictionary<Lang, Dictionary<string, Rect>>();
+        double width = 0;
+        foreach (var lang in new[] { Lang.En, Lang.Ar })
+        foreach (var (theme, tname) in new[] { (ThemeVariant.Light, "light"), (ThemeVariant.Dark, "dark") })
+        {
+            using var w = new Workspace();
+            var win = Build(w, screen, lang, theme);
+            var name = $"{screen}-{(lang == Lang.En ? "en" : "ar")}-{tname}";
+            Shots.Save(win, name);
+            var frame = Shots.Frame(win);
+            width = win.Bounds.Width;
+
+            // Contrast from pixels: body text >= 4.5:1, large text (>= 18 px) >= 3:1.
+            var failures = new List<string>();
+            double minimum = double.MaxValue;
+            foreach (var t in Tree.VisibleText(win))
+            {
+                var b = Tree.Bounds(t, win);
+                var rect = new PixelRect((int)Math.Floor(b.X), (int)Math.Floor(b.Y), (int)Math.Ceiling(b.Width), (int)Math.Ceiling(b.Height));
+                var (_, _, ratio) = Pixels.TextContrast(frame, rect);
+                var need = t.FontSize >= 18 ? 3.0 : 4.5;
+                minimum = Math.Min(minimum, ratio);
+                if (ratio < need) failures.Add($"{t.Text} {ratio:F2} < {need}");
+            }
+            log.WriteLine($"{name}: min sampled contrast {minimum:F2}");
+            Assert.True(failures.Count == 0, $"{name} contrast: " + string.Join("; ", failures));
+
+            // Layout: every text bound lies inside its container, and no visible text is ellipsized.
+            var layout = new List<string>();
+            foreach (var t in Tree.VisibleText(win))
+            {
+                var tb = Tree.Bounds(t, win);
+                var container = t.GetVisualAncestors().OfType<Decorator>().FirstOrDefault()
+                                ?? (Visual)win;
+                var cb = Tree.Bounds(container, win);
+                const double tol = 0.5;
+                if (tb.X < cb.X - tol || tb.Y < cb.Y - tol || tb.Right > cb.Right + tol || tb.Bottom > cb.Bottom + tol)
+                    layout.Add($"'{t.Text}' {tb} outside {container.GetType().Name} {cb}");
+                if (t.TextLayout.TextLines.Any(l => l.HasCollapsed) && ToolTip.GetTip(t) is null)
+                    layout.Add($"'{t.Text}' is truncated");
+                if (tb.Right > win.Bounds.Width + tol || tb.X < -tol)
+                    layout.Add($"'{t.Text}' outside the window");
+            }
+            Assert.True(layout.Count == 0, $"{name} layout: " + string.Join("; ", layout));
+
+            if (tname == "light")
+                geometry[lang] = Tree.All(win).OfType<Control>()
+                    .Where(c => c.Name != null && c.TemplatedParent == null && c.IsEffectivelyVisible
+                                && c is Border or Grid or ScrollViewer or TextBox or UniformGrid)
+                    .GroupBy(c => c.Name!).ToDictionary(g => g.Key, g => Tree.Bounds(g.First(), win));
+            win.Close();
+        }
+
+        // Mirror: each named container in AR sits at W - (x + w) of its EN position with the same width.
+        // Vertical positions are not compared: Arabic and Latin fonts have different line heights.
+        var mirror = new List<string>();
+        foreach (var (key, en) in geometry[Lang.En])
+        {
+            if (!geometry[Lang.Ar].TryGetValue(key, out var ar)) { mirror.Add($"{key} missing in AR"); continue; }
+            var expected = width - en.Right;
+            if (Math.Abs(ar.X - expected) > 1 || Math.Abs(ar.Width - en.Width) > 1)
+                mirror.Add($"{key}: EN {en} AR {ar} expected x {expected:F1}");
+        }
+        Assert.True(mirror.Count == 0, $"{screen} mirror: " + string.Join("; ", mirror));
+        log.WriteLine($"{screen}: {geometry[Lang.En].Count} named containers mirrored");
+    }
+}
+
+internal static class VisualExtensions
+{
+    public static IEnumerable<Visual> GetVisualAncestors(this Visual v)
+    {
+        for (var p = Avalonia.VisualTree.VisualExtensions.GetVisualParent(v); p != null; p = Avalonia.VisualTree.VisualExtensions.GetVisualParent(p))
+            yield return p;
+    }
+}

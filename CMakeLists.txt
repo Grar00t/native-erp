@@ -22,6 +22,11 @@ find_package(PDFium CONFIG REQUIRED)
 add_library(records src/store.c src/store_migrate.c src/recovery.c src/order.c src/dashboard_query.c
  src/purchase.c src/accounts.c src/tax.c src/hash.c src/export.c src/audit.c)
 target_include_directories(records PUBLIC src)
+set_target_properties(records PROPERTIES POSITION_INDEPENDENT_CODE ON)
+# Shared C core for the Avalonia front end (P/Invoke). Same records code, same ctest suite.
+add_library(erpcore SHARED src/erp_api.c)
+target_link_libraries(erpcore PRIVATE records)
+set_target_properties(erpcore PROPERTIES C_VISIBILITY_PRESET hidden)
 if(WIN32)
  target_link_libraries(records PUBLIC winsqlite3 bcrypt)
 else()
