@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
@@ -92,7 +93,14 @@ public class AcceptanceTests
         var records = Tree.Named<Button>(win, "NavRecords");
         Assert.True(records.IsFocused, "Down moves from Home to Records");
         Assert.Equal(new Thickness(1), records.BorderThickness);
-        Assert.IsType<SolidColorBrush>(records.BorderBrush);
+        var focusBrush = Assert.IsType<SolidColorBrush>(records.BorderBrush);
+        var frame = Shots.Frame(win);
+        var rb = Tree.Bounds(records, win);
+        var ringPixels = Pixels.Region(frame, new PixelRect((int)rb.X, (int)rb.Y, (int)rb.Width, (int)rb.Height));
+        var ring = ringPixels.Count(p => Math.Abs(p.R - focusBrush.Color.R) <= 3 &&
+                                         Math.Abs(p.G - focusBrush.Color.G) <= 3 &&
+                                         Math.Abs(p.B - focusBrush.Color.B) <= 3);
+        Assert.True(ring >= 4, $"focus ring rendered in {ring} pixels");
         win.KeyPress(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, null);
         Shots.Settle();
         Assert.True(home.IsFocused, "Up moves back to Home");
