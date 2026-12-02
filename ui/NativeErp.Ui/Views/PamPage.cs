@@ -150,7 +150,7 @@ public sealed partial class MainWindow
         var row = _pamRows.FirstOrDefault(r => r.Id == id);
         if (row == null || !PamHasAsset(row) || _store == null) { Rebuild(); return Task.CompletedTask; }
         var store = _store; var company = _company; var generation = _pamGeneration;
-        var direct = _pamQueue == "register" ? id : _pamQueue == "flags" ? row.Long("asset") : 0; var tag = row["tag"];
+        var direct = _pamQueue == "register" ? id : row.Long("asset"); var tag = row["tag"];
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Task.Run(() =>
         {

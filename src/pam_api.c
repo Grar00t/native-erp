@@ -346,7 +346,7 @@ static const char *queue_sql(const char *queue) {
          "substr(e.tag,1,length(?5))=?5) AND EXISTS(SELECT 1 FROM pam_member pm WHERE "
          "pm.company=?1 AND pm.user=?6 AND pm.department=e.department) ORDER BY e.id LIMIT ?4"},
         {"approvals",
-         "SELECT t.id,t.tag,a.description,t.from_s_loc,t.to_s_loc,t.move_type,t.return_date,"
+         "SELECT t.id,t.asset,t.tag,a.description,t.from_s_loc,t.to_s_loc,t.move_type,t.return_date,"
          "t.reason,t.requested_by,t.origin_custodian,t.origin_state,t.dest_custodian,t.dest_state,"
          "t.state,t.department FROM pam_transfer t JOIN pam_asset a ON a.id=t.asset WHERE "
          "t.company=?1 AND (?2='' OR t.department=?2) AND t.state='SUBMITTED' AND "
@@ -356,7 +356,7 @@ static const char *queue_sql(const char *queue) {
          "(pm.department=t.department OR EXISTS(SELECT 1 FROM pam_location dl WHERE "
          "dl.company=t.company AND dl.s_loc=t.to_s_loc AND dl.department=pm.department))) ORDER BY t.id LIMIT ?4"},
         {"transfers",
-         "SELECT t.id,t.tag,a.description,t.from_s_loc,t.to_s_loc,t.move_type,t.return_date,"
+         "SELECT t.id,t.asset,t.tag,a.description,t.from_s_loc,t.to_s_loc,t.move_type,t.return_date,"
          "t.reason,t.requested_by,t.origin_custodian,t.origin_state,t.dest_custodian,t.dest_state,"
          "t.state,t.department FROM pam_transfer t JOIN pam_asset a ON a.id=t.asset WHERE "
          "t.company=?1 AND (?2='' OR t.department=?2) AND t.state IN('SUBMITTED','APPROVED') AND "
@@ -365,7 +365,7 @@ static const char *queue_sql(const char *queue) {
          "EXISTS(SELECT 1 FROM pam_location dl WHERE dl.company=t.company AND "
          "dl.s_loc=t.to_s_loc AND dl.department=pm.department))) "
          "ORDER BY t.id LIMIT ?4"},
-        {"ready", "SELECT t.id,t.tag,a.description,t.from_s_loc,t.to_s_loc,t.origin_custodian,"
+        {"ready", "SELECT t.id,t.asset,t.tag,a.description,t.from_s_loc,t.to_s_loc,t.origin_custodian,"
                   "t.dest_custodian,t.state,t.department FROM pam_transfer t JOIN pam_asset a ON "
                   "a.id=t.asset WHERE t.company=?1 AND (?2='' OR t.department=?2) AND t.state "
                   "IN('APPROVED','FAILED') AND t.move_type='PERMANENT' AND t.id>?3 AND (?5='' OR "
