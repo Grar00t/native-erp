@@ -55,6 +55,15 @@ public sealed partial class MainWindow
     private JsonElement? _pamDetail;
     private long _pamSession;
     private string _pamScanResult = "";
+    private JsonElement? _pamSessionView;
+    private long _pamSessionViewId;
+    private Task? _pamSessionLoading;
+    private bool _pamSessionSlow;
+    private sealed record PamActionData(long DraftBatch, IReadOnlyList<PamRow> Lines);
+    private PamActionData? _pamActionData;
+    private string _pamActionKey = "";
+    private Task? _pamActionLoading;
+    private bool _pamActionSlow;
     private string _pamInspectorTab = "details";
     private sealed record PamShellData(IReadOnlyList<PamDepartment> Departments, IReadOnlyList<PamRow> Locations,
                                        IReadOnlyList<PamRow> Members, IReadOnlyDictionary<string, long> AllCounts,
@@ -68,7 +77,7 @@ public sealed partial class MainWindow
 
     public IReadOnlyList<PamRow> PamRows => _pamRows;
     public Task? PamLoading => _pamLoading is { IsCompleted: false } ? _pamLoading :
-        _pamShellLoading is { IsCompleted: false } ? _pamShellLoading : _pamLoading ?? _pamShellLoading;
+        _pamShellLoading is { IsCompleted: false } ? _pamShellLoading : _pamSessionLoading is { IsCompleted: false } ? _pamSessionLoading : _pamActionLoading is { IsCompleted: false } ? _pamActionLoading : _pamLoading ?? _pamShellLoading ?? _pamSessionLoading ?? _pamActionLoading;
     public string PamQueue => _pamQueue;
     public long? PamSelected => _pamSelected;
     public long PamSessionId => _pamSession;
@@ -163,6 +172,94 @@ public sealed partial class MainWindow
         return done.Task;
     }
 
+    private void PamSessionInvalidate()
+    {
+        _pamSessionView = null;
+        _pamSessionViewId = 0;
+        _pamSessionSlow = false;
+    }
+
+    /// <summary>Session lists load off the UI thread; skeleton rows appear only when the read exceeds 150 ms.</summary>
+    private Task PamEnsureSessionView()
+    {
+        if (_store == null || _pamSession == 0) return Task.CompletedTask;
+        if (_pamSessionViewId == _pamSession && _pamSessionView != null) return Task.CompletedTask;
+        if (_pamSessionLoading is { IsCompleted: false } && _pamSessionViewId == _pamSession) return _pamSessionLoading;
+        var store = _store; var company = _company; var id = _pamSession;
+        _pamSessionViewId = id;
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pamSessionLoading = done.Task;
+        Task.Run(() => store.PamSession(company, id)).ContinueWith(t => Dispatcher.UIThread.Post(() =>
+        {
+            try
+            {
+                if (_pamSession != id) return;
+                if (t.IsFaulted) _status = t.Exception!.InnerException!.Message;
+                else _pamSessionView = t.Result;
+                Rebuild();
+            }
+            finally { done.TrySetResult(); }
+        }), TaskScheduler.Default);
+        Task.Delay(150).ContinueWith(_ => Dispatcher.UIThread.Post(() =>
+        {
+            if (!done.Task.IsCompleted && _pamSession == id) { _pamSessionSlow = true; Rebuild(); }
+        }), TaskScheduler.Default);
+        return done.Task;
+    }
+
+    /// <summary>Draft-batch and batch-line reads used by inspector actions load off the UI thread.</summary>
+    private Task PamEnsureActionData(long batch)
+    {
+        if (_store == null || _pamQueue is not "ready" and not "batches") return Task.CompletedTask;
+        var key = _pamQueue + ":" + batch;
+        if (_pamActionKey == key && _pamActionData != null) return Task.CompletedTask;
+        if (_pamActionKey == key && _pamActionLoading is { IsCompleted: false }) return _pamActionLoading;
+        var store = _store; var company = _company; var queue = _pamQueue;
+        _pamActionKey = key; _pamActionData = null; _pamActionSlow = false;
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pamActionLoading = done.Task;
+        Task.Run(() =>
+        {
+            long draft = 0;
+            IReadOnlyList<PamRow> lines = Array.Empty<PamRow>();
+            if (queue == "ready")
+                draft = store.PamPage(company, "", "batches", "", 0, 500).Rows.LastOrDefault(b => b["state"] == "DRAFT")?.Id ?? 0;
+            else
+                lines = store.PamBatchLines(company, batch);
+            return new PamActionData(draft, lines);
+        }).ContinueWith(t => Dispatcher.UIThread.Post(() =>
+        {
+            try
+            {
+                if (_pamActionKey != key) return;
+                if (t.IsFaulted) _status = t.Exception!.InnerException!.Message;
+                else _pamActionData = t.Result;
+                Rebuild();
+            }
+            finally { done.TrySetResult(); }
+        }), TaskScheduler.Default);
+        Task.Delay(150).ContinueWith(_ => Dispatcher.UIThread.Post(() =>
+        {
+            if (!done.Task.IsCompleted && _pamActionKey == key) { _pamActionSlow = true; Rebuild(); }
+        }), TaskScheduler.Default);
+        return done.Task;
+    }
+
+    private Control PamActionLoading()
+    {
+        if (!_pamActionSlow) return new Border { Height = 32 };
+        return new Border { Height = 32, CornerRadius = new CornerRadius(0), Name = "ActionSkeleton" }.Brush(Border.BackgroundProperty, "Track");
+    }
+
+    private static Control PamSkeleton(string name)
+    {
+        var s = Stack(Sp(2));
+        s.Name = name;
+        for (var i = 0; i < 3; i++)
+            s.Children.Add(new Border { Height = 32, CornerRadius = new CornerRadius(0) }.Brush(Border.BackgroundProperty, "Track"));
+        return Card(s, name + "Card");
+    }
+
     /// <summary>Whether a queue row stands for a register asset the inspector can show.</summary>
     private bool PamHasAsset(PamRow row) => _pamQueue is "register" or "flags" || (_pamQueue != "batches" && _pamQueue != "lookups" && row["tag"].Length > 0);
 
@@ -214,7 +311,7 @@ public sealed partial class MainWindow
     {
         if (_store == null) return false;
         var ok = Try(() => write(_store));
-        if (ok) { _pamDirty = true; _pamDetail = null; _pamSelected = null; PamShellInvalidate(); }
+        if (ok) { _pamDirty = true; _pamDetail = null; _pamSelected = null; _pamActionData = null; _pamActionKey = ""; PamShellInvalidate(); }
         Rebuild();
         return ok;
     }
@@ -276,7 +373,7 @@ public sealed partial class MainWindow
         if (_store == null) return false;
         long id = 0;
         var ok = Try(() => id = _store.PamSessionOpen(_company, sLoc));
-        if (ok) { _pamSession = id; _pamScanResult = ""; }
+        if (ok) { _pamSession = id; _pamScanResult = ""; PamSessionInvalidate(); }
         Rebuild();
         return ok;
     }
@@ -285,6 +382,7 @@ public sealed partial class MainWindow
         if (_store == null || _pamSession == 0) return 0;
         int r = 0;
         Try(() => r = _store.PamScan(_company, _pamSession, tag.Trim(), "keyboard"));
+        PamSessionInvalidate();
         _pamScanResult = r == 0 ? "" : Loc.T("pam.scan." + r, tag.Trim());
         Rebuild();
         FocusNamed("ScanInput");
@@ -294,7 +392,7 @@ public sealed partial class MainWindow
     {
         if (_store == null || _pamSession == 0) return false;
         var ok = Try(() => _store.PamSessionClose(_company, _pamSession));
-        if (ok) { _pamSession = 0; _pamScanResult = ""; _pamDirty = true; }
+        if (ok) { _pamSession = 0; _pamScanResult = ""; _pamDirty = true; PamSessionInvalidate(); }
         Rebuild();
         return ok;
     }
@@ -1012,15 +1110,17 @@ public sealed partial class MainWindow
             }
             case "ready":
             {
-                long draft = 0;
-                try { draft = _store!.PamPage(_company, "", "batches", "", 0, 500).Rows.LastOrDefault(b => b["state"] == "DRAFT")?.Id ?? 0; } catch (ErpException) { }
+                _ = PamEnsureActionData(0);
+                if (_pamActionData == null) { s.Children.Add(PamActionLoading()); break; }
+                var draft = _pamActionData.DraftBatch;
                 s.Children.Add(Primary("pam.batch.add", "AddToBatch", Can("pam.post") && draft > 0, Can("pam.post") ? "pam.reason.nobatch" : "reason.role", () => PamAddToBatch(draft, id)));
                 break;
             }
             case "batches":
             {
-                var lines = Array.Empty<PamRow>() as IReadOnlyList<PamRow>;
-                try { lines = _store!.PamBatchLines(_company, id); } catch (ErpException) { }
+                _ = PamEnsureActionData(id);
+                if (_pamActionData == null) { s.Children.Add(PamActionLoading()); break; }
+                var lines = _pamActionData.Lines;
                 s.Children.Add(Primary("pam.batch.lock", "LockBatch", Can("pam.post") && r["state"] == "DRAFT" && lines.Count > 0,
                     !Can("pam.post") ? "reason.role" : r["state"] != "DRAFT" ? "pam.reason.locked" : "pam.reason.empty", () => PamLockBatch(id)));
                 foreach (var line in lines)
@@ -1134,8 +1234,9 @@ public sealed partial class MainWindow
             return card;
         }
 
-        JsonElement view = default;
-        try { view = _store!.PamSession(_company, _pamSession); } catch (ErpException e) { _status = e.Message; }
+        _ = PamEnsureSessionView();
+        if (_pamSessionView is not { } view)
+            return _pamSessionSlow ? PamSkeleton("SessionSkeleton") : Card(new Border { Height = 32 }, "SessionLoadingCard");
         var sLoc = view.ValueKind == JsonValueKind.Object && view.GetProperty("session").GetArrayLength() > 0 ? view.GetProperty("session")[0].GetProperty("s_loc").GetString()! : "";
         var input = new TextBox { Name = "ScanInput", Width = 320, Watermark = Loc.T("pam.scan.hint"), FlowDirection = FlowDirection.LeftToRight };
         input.KeyDown += (_, e) => { if (e.Key == Key.Enter && (input.Text ?? "").Trim().Length > 0) { PamScanTag(input.Text!); e.Handled = true; } };
