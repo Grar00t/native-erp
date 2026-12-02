@@ -29,6 +29,7 @@ public sealed partial class MainWindow
 {
     public static readonly (string Section, string[] Queues)[] PamSections =
     {
+        ("workspace", new[] { "workspace" }),
         ("inventory", new[] { "session", "exceptions" }),
         ("transfers", new[] { "approvals", "transfers", "ready", "batches" }),
         ("acquisition", new[] { "flags", "lookups" }),
@@ -37,8 +38,8 @@ public sealed partial class MainWindow
     };
 
     private string _pamDept = "";
-    private string _pamSection = "inventory";
-    private string _pamQueue = "exceptions";
+    private string _pamSection = "workspace";
+    private string _pamQueue = "workspace";
     private string _pamTerm = "";
     private bool _pamDirty = true;
     private int _pamGeneration;
@@ -50,9 +51,18 @@ public sealed partial class MainWindow
     private long _pamSession;
     private string _pamScanResult = "";
     private string _pamInspectorTab = "details";
+    private sealed record PamShellData(IReadOnlyList<PamDepartment> Departments, IReadOnlyList<PamRow> Locations,
+                                       IReadOnlyList<PamRow> Members, IReadOnlyDictionary<string, long> AllCounts,
+                                       IReadOnlyDictionary<string, IReadOnlyDictionary<string, long>> DepartmentCounts);
+    private PamShellData? _pamShell;
+    private Task? _pamShellLoading;
+    private int _pamShellGeneration;
+    private string _pamWorkspaceDept = "";
+    private string _pamWorkspaceAction = "";
 
     public IReadOnlyList<PamRow> PamRows => _pamRows;
-    public Task? PamLoading => _pamLoading;
+    public Task? PamLoading => _pamLoading is { IsCompleted: false } ? _pamLoading :
+        _pamShellLoading is { IsCompleted: false } ? _pamShellLoading : _pamLoading ?? _pamShellLoading;
     public string PamQueue => _pamQueue;
     public long? PamSelected => _pamSelected;
     public long PamSessionId => _pamSession;
@@ -75,6 +85,44 @@ public sealed partial class MainWindow
     }
     public void PamSearch(string term) { _pamTerm = term.Trim(); _pamDirty = true; Rebuild(); }
     public void PamInspectorTab(string tab) { _pamInspectorTab = tab; Rebuild(); }
+    public void PamWorkspaceSelect(string department) { _pamWorkspaceDept = department; Rebuild(); }
+    public void PamWorkspaceAction(string action) { _pamWorkspaceAction = _pamWorkspaceAction == action ? "" : action; Rebuild(); }
+
+    private void PamShellInvalidate()
+    {
+        _pamShell = null;
+        _pamShellGeneration++;
+    }
+
+    /// <summary>Departments, locations, members and summary counts load once per company on a worker thread.</summary>
+    private Task PamEnsureShell()
+    {
+        if (_pamShell != null) return Task.CompletedTask;
+        if (_pamShellLoading is { IsCompleted: false } || _store == null) return _pamShellLoading ?? Task.CompletedTask;
+        var generation = _pamShellGeneration;
+        var store = _store; var company = _company;
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pamShellLoading = done.Task;
+        Task.Run(() =>
+        {
+            var departments = store.PamDepartments(company);
+            var locations = store.PamLocations(company);
+            var members = store.PamMembers(company, "");
+            var counts = departments.ToDictionary(d => d.Code, d => (IReadOnlyDictionary<string, long>)store.PamSummary(company, d.Code));
+            return new PamShellData(departments, locations, members, store.PamSummary(company, ""), counts);
+        }).ContinueWith(t => Dispatcher.UIThread.Post(() =>
+        {
+            try
+            {
+                if (generation != _pamShellGeneration) return;
+                if (t.IsFaulted) _status = t.Exception!.InnerException!.Message;
+                else _pamShell = t.Result;
+                Rebuild();
+            }
+            finally { done.TrySetResult(); }
+        }), TaskScheduler.Default);
+        return done.Task;
+    }
 
     /// <summary>Selects a row; the inspector's data loads on a worker thread.</summary>
     public Task PamSelect(long id)
@@ -157,12 +205,14 @@ public sealed partial class MainWindow
     {
         if (_store == null) return false;
         var ok = Try(() => write(_store));
-        if (ok) { _pamDirty = true; _pamDetail = null; _pamSelected = null; }
+        if (ok) { _pamDirty = true; _pamDetail = null; _pamSelected = null; PamShellInvalidate(); }
         Rebuild();
         return ok;
     }
 
     // ---- actions (public for tests and keyboard use) ------------------------------------------
+    public bool PamAddMember(string department, string user, string role) => PamWrite(s => s.PamMemberAdd(_company, department, user, role));
+    public bool PamAddLocation(string sLoc, string mLoc, string department, string custodian) => PamWrite(s => s.PamLocationAdd(_company, sLoc, mLoc, department, custodian));
     public bool PamVerify(long id) => PamWrite(s => s.PamExceptionVerify(_company, id));
     public bool PamCloseException(long id, bool temporary, string reason) => PamWrite(s => s.PamExceptionClose(_company, id, temporary, reason));
     public bool PamConvert(long id, string moveType, string reason, string returnDate) => PamWrite(s => s.PamExceptionConvert(_company, id, moveType, reason, returnDate));
@@ -212,8 +262,9 @@ public sealed partial class MainWindow
     // ---- layout -------------------------------------------------------------------------------
     private IReadOnlyDictionary<string, long> PamCounts()
     {
-        try { return _store?.PamSummary(_company, _pamDept) ?? new Dictionary<string, long>(); }
-        catch (ErpException) { return new Dictionary<string, long>(); }
+        if (_pamShell == null) return new Dictionary<string, long>();
+        if (_pamDept.Length == 0) return _pamShell.AllCounts;
+        return _pamShell.DepartmentCounts.TryGetValue(_pamDept, out var counts) ? counts : new Dictionary<string, long>();
     }
 
     private Control PamKpis()
@@ -239,8 +290,8 @@ public sealed partial class MainWindow
 
     private Control PamPage()
     {
-        IReadOnlyList<PamDepartment> depts = Array.Empty<PamDepartment>();
-        try { depts = _store!.PamDepartments(_company); } catch (ErpException e) { _status = e.Message; }
+        _ = PamEnsureShell();
+        IReadOnlyList<PamDepartment> depts = _pamShell?.Departments ?? Array.Empty<PamDepartment>();
 
         var deptCombo = new ComboBox
         {
@@ -294,17 +345,154 @@ public sealed partial class MainWindow
         layout.Children.Add(queues);
 
         Control body;
-        if (depts.Count == 0)
-            body = Scroll(Empty(Loc.T("pam.empty.dept.title"), Loc.T("pam.empty.dept.body"), null, "EmptyState"));
-        else if (_pamQueue == "session")
-            body = Scroll(PamSessionView());
-        else
+        if (_pamQueue is not "workspace" and not "session")
         {
             if (_pamDirty) _ = PamReload();
             body = PamMasterDetail(PamTable(), PamInspector());
         }
+        else if (_pamShell == null)
+            body = Card(Text(Loc.T("records.loading"), 14, "TextSecondary", name: "PamShellLoading"), "PamLoadingCard");
+        else if (depts.Count == 0)
+            body = Scroll(Empty(Loc.T("pam.empty.dept.title"), Loc.T("pam.empty.dept.body"), null, "EmptyState"));
+        else if (_pamQueue == "workspace")
+            body = Scroll(PamWorkspace());
+        else
+            body = Scroll(PamSessionView());
         Grid.SetRow(body, 2);
         layout.Children.Add(body);
+        return layout;
+    }
+
+    // ---- department workspace ------------------------------------------------------------------
+    private long PamOpenCount(IReadOnlyDictionary<string, long> counts)
+    {
+        long Get(string key) => counts.TryGetValue(key, out var n) ? n : 0;
+        var flags = counts.Where(kv => kv.Key.StartsWith("flag.", StringComparison.Ordinal)).Sum(kv => kv.Value);
+        return Get("exceptions") + Get("transfers") + Get("ready") + Get("disposals") + flags;
+    }
+
+    private Control PamWorkspace()
+    {
+        var shell = _pamShell!;
+        var departments = shell.Departments;
+        var selected = departments.Any(d => d.Code == _pamWorkspaceDept) ? _pamWorkspaceDept : departments[0].Code;
+        var mono = (FontFamily)Application.Current!.FindResource("MonoFont")!;
+
+        var left = Stack(Sp(2));
+        left.Name = "WorkspaceDepartments";
+        foreach (var dept in departments)
+        {
+            shell.DepartmentCounts.TryGetValue(dept.Code, out var counts);
+            var open = PamOpenCount(counts ?? new Dictionary<string, long>());
+            var caption = Text(dept.Name, 14, "TextPrimary", dept.Code == selected ? FontWeight.SemiBold : FontWeight.Normal);
+            caption.VerticalAlignment = VerticalAlignment.Center;
+            var number = Text(open.ToString("N0", CultureInfo.InvariantCulture), 11, "TextPrimary", FontWeight.SemiBold, "WorkspaceCount-" + dept.Code);
+            number.HorizontalAlignment = HorizontalAlignment.Center;
+            number.VerticalAlignment = VerticalAlignment.Center;
+            var badge = new Border
+            {
+                Child = number, MinWidth = 32, Height = 24, CornerRadius = new CornerRadius(2),
+                Padding = new Thickness(Sp(2), 0), VerticalAlignment = VerticalAlignment.Center,
+            }.Brush(Border.BackgroundProperty, "SurfaceAlt").Brush(Border.BorderBrushProperty, "Border");
+            badge.BorderThickness = new Thickness(1);
+            var line = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+            line.Children.Add(caption);
+            Grid.SetColumn(badge, 1);
+            line.Children.Add(badge);
+            var pick = new Button { Content = line, Name = "WorkspaceDept-" + dept.Code, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+            pick.Classes.Add("secondary");
+            var code = dept.Code;
+            pick.Click += (_, _) => PamWorkspaceSelect(code);
+            left.Children.Add(pick);
+        }
+
+        var right = Stack(Sp(4));
+        right.Name = "WorkspaceDetail";
+        right.Children.Add(Text(departments.First(d => d.Code == selected).Name, 22, "TextPrimary", FontWeight.SemiBold, "WorkspaceTitle"));
+
+        var addMember = Button(Loc.T("pam.workspace.addmember"), "primary", "AddMemberMenu");
+        addMember.Click += (_, _) => PamWorkspaceAction("member");
+        var addLocation = Button(Loc.T("pam.workspace.addlocation"), "secondary", "AddLocationMenu");
+        addLocation.Click += (_, _) => PamWorkspaceAction("location");
+        right.Children.Add(Row(Sp(2), Gate(addMember, Can("pam.admin"), "reason.role"), Gate(addLocation, Can("pam.admin"), "reason.role")));
+
+        if (_pamWorkspaceAction == "member")
+        {
+            var user = Box("MemberUser", Loc.T("pam.workspace.user"));
+            var roles = new[] { "custodian", "inventory", "pam_admin", "approver", "viewer" };
+            var role = new ComboBox { Name = "MemberRole", ItemsSource = roles.Select(r => Loc.T("pam.role." + r)).ToList(), SelectedIndex = 4, HorizontalAlignment = HorizontalAlignment.Stretch };
+            var save = Button(Loc.T("form.save"), "primary", "SaveMember");
+            save.Click += (_, _) => PamAddMember(selected, (user.Text ?? "").Trim(), roles[Math.Max(0, role.SelectedIndex)]);
+            right.Children.Add(Card(Stack(Sp(3), Text(Loc.T("pam.workspace.addmember"), 18, "TextPrimary", FontWeight.SemiBold),
+                Field(Loc.T("pam.workspace.user"), user), Stack(Sp(1), Text(Loc.T("pam.workspace.role"), 11, "TextSecondary", FontWeight.SemiBold), role),
+                Row(Sp(2), Gate(save, Can("pam.admin"), "reason.role"))), "MemberForm"));
+        }
+        else if (_pamWorkspaceAction == "location")
+        {
+            var sloc = Box("LocationSLoc", Loc.T("pam.workspace.sloc"));
+            var mloc = Box("LocationMLoc", Loc.T("pam.workspace.mloc"), false);
+            var custodian = Box("LocationCustodian", Loc.T("pam.workspace.custodian"));
+            var save = Button(Loc.T("form.save"), "primary", "SaveLocation");
+            save.Click += (_, _) => PamAddLocation((sloc.Text ?? "").Trim(), (mloc.Text ?? "").Trim(), selected, (custodian.Text ?? "").Trim());
+            right.Children.Add(Card(Stack(Sp(3), Text(Loc.T("pam.workspace.addlocation"), 18, "TextPrimary", FontWeight.SemiBold),
+                Field(Loc.T("pam.workspace.sloc"), sloc), Field(Loc.T("pam.workspace.mloc"), mloc), Field(Loc.T("pam.workspace.custodian"), custodian),
+                Row(Sp(2), Gate(save, Can("pam.admin"), "reason.role"))), "LocationForm"));
+        }
+
+        var members = shell.Members.Where(m => m["department"] == selected).ToList();
+        var widths = new[] { new GridLength(180), new GridLength(140), new GridLength(1, GridUnitType.Star), new GridLength(160) };
+        var table = new Grid { Name = "WorkspaceMembers" };
+        table.RowDefinitions.Add(new RowDefinition(32, GridUnitType.Pixel));
+        var header = Columns(widths.ToList());
+        header.Height = 32;
+        var keys = new[] { "pam.workspace.user", "pam.workspace.role", "pam.workspace.locations", "pam.workspace.groups" };
+        for (int i = 0; i < keys.Length; i++) header.Children.Add(Cell(Loc.T(keys[i]), i, false, "TextSecondary", FontWeight.SemiBold, 11));
+        Grid.SetRow(header, 0);
+        table.Children.Add(header);
+        var rows = Stack(0);
+        rows.Name = "WorkspaceMemberRows";
+        foreach (var member in members)
+        {
+            var user = member["user"];
+            var locations = string.Join(", ", shell.Locations.Where(l => l["department"] == selected && l["custodian"] == user).Select(l => l["s_loc"]));
+            var groups = string.Join(", ", shell.Members.Where(m => m["user"] == user).Select(m => m["department"]).Distinct());
+            var values = new[] { user, Loc.T("pam.role." + member["role"]), locations.Length > 0 ? locations : "—", groups };
+            var line = Columns(widths.ToList());
+            line.Height = 32;
+            for (int i = 0; i < values.Length; i++)
+            {
+                var cell = Cell(values[i], i, false, "TextPrimary", i == 0 ? FontWeight.SemiBold : FontWeight.Normal);
+                if (i != 1)
+                {
+                    cell.FlowDirection = FlowDirection.LeftToRight;
+                    cell.TextAlignment = Loc.Current == Lang.Ar ? TextAlignment.Right : TextAlignment.Left;
+                    cell.FontFamily = mono;
+                }
+                line.Children.Add(cell);
+            }
+            rows.Children.Add(new Border { Child = line, BorderThickness = new Thickness(0, 0, 0, 1) }.Brush(Border.BorderBrushProperty, "Border"));
+        }
+        var rowScroll = new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        Grid.SetRow(rowScroll, 1);
+        table.RowDefinitions.Add(new RowDefinition(1, GridUnitType.Star));
+        table.Children.Add(rowScroll);
+        if (members.Count == 0)
+        {
+            var empty = Text(Loc.T("pam.workspace.none"), 14, "TextSecondary", name: "WorkspaceNoMembers");
+            empty.Margin = new Thickness(Sp(3), Sp(3));
+            Grid.SetRow(empty, 1);
+            table.Children.Add(empty);
+        }
+        right.Children.Add(Card(table, "WorkspaceMembersCard", 0));
+
+        var layout = new Grid { Name = "PamWorkspace" };
+        layout.ColumnDefinitions.Add(new ColumnDefinition(280, GridUnitType.Pixel));
+        layout.ColumnDefinitions.Add(new ColumnDefinition(16, GridUnitType.Pixel));
+        layout.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
+        layout.Children.Add(Card(left, "WorkspaceDepartmentsCard"));
+        var rightCard = Card(right, "WorkspaceDetailCard");
+        Grid.SetColumn(rightCard, 2);
+        layout.Children.Add(rightCard);
         return layout;
     }
 
@@ -697,8 +885,7 @@ public sealed partial class MainWindow
             }
             case "register":
             {
-                IReadOnlyList<PamRow> locations = Array.Empty<PamRow>();
-                try { locations = _store!.PamLocations(_company); } catch (ErpException) { }
+                IReadOnlyList<PamRow> locations = _pamShell?.Locations ?? Array.Empty<PamRow>();
                 var to = new ComboBox { Name = "TransferTo", ItemsSource = locations.Select(l => l["s_loc"]).ToList(), HorizontalAlignment = HorizontalAlignment.Stretch, FlowDirection = FlowDirection.LeftToRight };
                 var type = new ComboBox { Name = "MoveType", ItemsSource = new[] { Loc.T("pam.v.PERMANENT"), Loc.T("pam.v.TEMPORARY") }, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
                 var back = Box("ReturnDate", Loc.T("pam.return"));
@@ -720,9 +907,8 @@ public sealed partial class MainWindow
     // ---- inventory session --------------------------------------------------------------------
     private Control PamSessionView()
     {
-        IReadOnlyList<PamRow> locations = Array.Empty<PamRow>();
-        try { locations = _store!.PamLocations(_company).Where(l => _pamDept.Length == 0 || l["department"] == _pamDept).ToList(); }
-        catch (ErpException e) { _status = e.Message; }
+        IReadOnlyList<PamRow> locations = (_pamShell?.Locations ?? Array.Empty<PamRow>())
+            .Where(l => _pamDept.Length == 0 || l["department"] == _pamDept).ToList();
 
         if (_pamSession == 0)
         {

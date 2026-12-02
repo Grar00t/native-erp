@@ -107,6 +107,55 @@ public class PamTests(ITestOutputHelper log)
     }
 
     [AvaloniaFact]
+    public void Department_workspace_lists_members_locations_and_gates_admin_actions()
+    {
+        using var w = new Workspace();
+        PamSeed.Seed(w, session: false);
+
+        var win = Open(w, Workspace.Admin, "workspace");
+        Assert.True(Tree.Has(win, "WorkspaceDept-ENV"));
+        Assert.True(Tree.Has(win, "WorkspaceCount-ENV"));
+        Assert.Contains(win.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == PamSeed.CustA);
+        Assert.Contains(win.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == PamSeed.RoomA);
+        Assert.True(Named<Button>(win, "AddMemberMenu")!.IsEnabled);
+        Assert.True(Named<Button>(win, "AddLocationMenu")!.IsEnabled);
+
+        using (var s = w.As(Workspace.Admin))
+        {
+            s.AddUser("TEST-member", "TEST-member");
+            s.Grant("TEST-member", C, "viewer");
+        }
+        Assert.True(win.PamAddMember("FIRE", "TEST-member", "viewer"));
+        Assert.True(win.PamAddLocation("1.CM.02.301", "BASIC SCIENCE", "FIRE", "TEST-member"));
+        using (var s = w.As(Workspace.Admin))
+        {
+            Assert.Contains(s.PamMembers(C, "FIRE"), r => r["user"] == "TEST-member" && r["role"] == "viewer");
+            Assert.Contains(s.PamLocations(C), r => r["s_loc"] == "1.CM.02.301" && r["custodian"] == "TEST-member");
+        }
+        win.Close();
+
+        var viewer = Open(w, Workspace.Viewer, "workspace");
+        foreach (var name in new[] { "AddMemberMenu", "AddLocationMenu" })
+        {
+            Assert.False(Named<Button>(viewer, name)!.IsEnabled, name);
+            Assert.Equal(Loc.T("reason.role"), Reason(viewer, name));
+        }
+        Assert.False(viewer.PamAddMember("ENV", "TEST-member", "viewer"));
+        Assert.Contains("DENIED:pam.admin", viewer.Status);
+        viewer.Close();
+
+        // Membership scopes department queues: a user with the global viewer role but no member row sees no ENV exceptions.
+        using (var s = w.As(Workspace.Admin))
+        {
+            s.AddUser("TEST-outsider", "TEST-outsider");
+            s.Grant("TEST-outsider", C, "viewer");
+        }
+        var outsider = Open(w, "TEST-outsider", "exceptions");
+        Assert.Empty(outsider.PamRows);
+        outsider.Close();
+    }
+
+    [AvaloniaFact]
     public void Pam_only_user_starts_on_assets_without_recording_a_denial()
     {
         using var w = new Workspace();

@@ -95,6 +95,14 @@ int main(int argc, char **argv) {
     CHECK(pam_location_add(&s, "admin", "TEST", "1.CB.GR.304", "BASIC SCIENCE", "ENV", "custb"));
     CHECK(!pam_location_add(&s, "admin", "TEST", "1.CM.01. 380", "X", "ENV", "custa") &&
           ERR("SLOC_FORMAT"));
+    CHECK(!pam_member_add(&s, "view", "TEST", "ENV", "inv1", "inventory") &&
+          ERR("DENIED:pam.admin"));
+    for (size_t i = 0; i < sizeof users / sizeof *users; ++i)
+        CHECK(pam_member_add(&s, "admin", "TEST", "ENV", users[i][0], users[i][1]));
+    CHECK(!pam_member_add(&s, "admin", "TEST", "ENV", "inv1", "viewer") && ERR("MEMBER_EXISTS"));
+    CHECK(!pam_member_add(&s, "admin", "TEST", "ENV", "inv1", "owner") && ERR("INVALID_MEMBER"));
+    CHECK(scalar(&s, "SELECT count(*) FROM pam_member WHERE company='TEST' AND department='ENV'") ==
+          (int64_t)(sizeof users / sizeof *users));
 
     /* Import with the observed defects. */
     int64_t a1 = row(&s, "pamadm", 1, "KU080158", "SN-1", "APP;IED BIOSYST", "PO-7", "4,500.00",

@@ -101,6 +101,10 @@ ERP_API int erp_pam_location_add(Store *s, const char *user, const char *company
                                  const char *m_loc, const char *department, const char *custodian) {
     return pam_location_add(s, user, company, s_loc, m_loc, department, custodian);
 }
+ERP_API int erp_pam_member_add(Store *s, const char *user, const char *company,
+                               const char *department, const char *member, const char *role) {
+    return pam_member_add(s, user, company, department, member, role);
+}
 /* fields: the 16 register cells joined by U+001F (unit separator), in spreadsheet order. */
 ERP_API int erp_pam_import(Store *s, const char *user, const char *company, const char *department,
                            const char *source_file, int64_t source_row, const char *fields,
@@ -250,16 +254,26 @@ ERP_API char *erp_pam_locations(Store *s, const char *user, const char *company)
                             "company=?1 ORDER BY s_loc",
                             "t", company));
 }
-/* department "" sums every department. */
+ERP_API char *erp_pam_members(Store *s, const char *user, const char *company,
+                              const char *department) {
+    if (!view(s, user, company))
+        return NULL;
+    return array(s, prepare(s,
+                            "SELECT department,user,role FROM pam_member WHERE company=?1 AND "
+                            "(?2='' OR department=?2) ORDER BY department,user",
+                            "tt", company, department));
+}
+/* department "" sums every department the user is a member of. */
 ERP_API char *erp_pam_summary(Store *s, const char *user, const char *company,
                               const char *department) {
     if (!view(s, user, company))
         return NULL;
     return array(s, prepare(s,
                             "SELECT queue,sum(n) n,max(updated_at) updated_at FROM pam_summary "
-                            "WHERE company=?1 AND (?2='' OR department=?2) GROUP BY queue ORDER BY "
-                            "queue",
-                            "tt", company, department));
+                            "WHERE company=?1 AND (?2='' OR department=?2) AND EXISTS(SELECT 1 "
+                            "FROM pam_member pm WHERE pm.company=?1 AND pm.user=?3 AND "
+                            "pm.department=pam_summary.department) GROUP BY queue ORDER BY queue",
+                            "ttt", company, department, user));
 }
 
 /* Queue definitions. ?1 company, ?2 department ('' = all), ?3 after id, ?4 limit, ?5 term
@@ -276,15 +290,17 @@ static const char *queue_sql(const char *queue) {
          "AND m.kind='MANUFACTURER' AND m.raw=a.manufacturer_raw AND m.state='APPROVED' WHERE "
          "a.company=?1 AND (?2='' OR a.department=?2) AND a.retired_ref IS NULL AND a.id>?3 AND "
          "(?5='' OR substr(a.tag,1,length(?5))=?5 OR substr(a.serial,1,length(?5))=?5 OR "
-         "substr(a.s_loc,1,length(?5))=?5 OR substr(a.po,1,length(?5))=?5) AND ?6=?6 ORDER BY a.id "
-         "LIMIT ?4"},
+         "substr(a.s_loc,1,length(?5))=?5 OR substr(a.po,1,length(?5))=?5) AND EXISTS(SELECT 1 "
+         "FROM pam_member pm WHERE pm.company=?1 AND pm.user=?6 AND pm.department=a.department) "
+         "ORDER BY a.id LIMIT ?4"},
         {"exceptions",
          "SELECT e.id,e.kind,e.tag,a.description,e.oracle_s_loc,e.scanned_s_loc,e.scanned_at,"
          "CAST(julianday('now')-julianday(e.scanned_at) AS INTEGER) age_days,e.scanned_by,"
          "e.verified_by,e.state,e.session,e.department FROM pam_exception e LEFT JOIN pam_asset a "
          "ON a.company=e.company AND a.tag=e.tag WHERE e.company=?1 AND (?2='' OR "
          "e.department=?2) AND e.state IN('OPEN','VERIFYING') AND e.id>?3 AND (?5='' OR "
-         "substr(e.tag,1,length(?5))=?5) AND ?6=?6 ORDER BY e.id LIMIT ?4"},
+         "substr(e.tag,1,length(?5))=?5) AND EXISTS(SELECT 1 FROM pam_member pm WHERE "
+         "pm.company=?1 AND pm.user=?6 AND pm.department=e.department) ORDER BY e.id LIMIT ?4"},
         {"approvals",
          "SELECT t.id,t.tag,a.description,t.from_s_loc,t.to_s_loc,t.move_type,t.return_date,"
          "t.reason,t.requested_by,t.origin_custodian,t.origin_state,t.dest_custodian,t.dest_state,"
@@ -292,18 +308,23 @@ static const char *queue_sql(const char *queue) {
          "t.company=?1 AND (?2='' OR t.department=?2) AND t.state='SUBMITTED' AND "
          "((t.origin_custodian=?6 AND t.origin_state='PENDING') OR (t.dest_custodian=?6 AND "
          "t.dest_state='PENDING')) AND t.id>?3 AND (?5='' OR substr(t.tag,1,length(?5))=?5) "
-         "ORDER BY t.id LIMIT ?4"},
+         "AND EXISTS(SELECT 1 FROM pam_member pm WHERE pm.company=?1 AND pm.user=?6 AND "
+         "pm.department=t.department) ORDER BY t.id LIMIT ?4"},
         {"transfers",
          "SELECT t.id,t.tag,a.description,t.from_s_loc,t.to_s_loc,t.move_type,t.return_date,"
          "t.reason,t.requested_by,t.origin_custodian,t.origin_state,t.dest_custodian,t.dest_state,"
          "t.state,t.department FROM pam_transfer t JOIN pam_asset a ON a.id=t.asset WHERE "
          "t.company=?1 AND (?2='' OR t.department=?2) AND t.state IN('SUBMITTED','APPROVED') AND "
-         "t.id>?3 AND (?5='' OR substr(t.tag,1,length(?5))=?5) AND ?6=?6 ORDER BY t.id LIMIT ?4"},
+         "t.id>?3 AND (?5='' OR substr(t.tag,1,length(?5))=?5) AND EXISTS(SELECT 1 FROM "
+         "pam_member pm WHERE pm.company=?1 AND pm.user=?6 AND pm.department=t.department) "
+         "ORDER BY t.id LIMIT ?4"},
         {"ready", "SELECT t.id,t.tag,a.description,t.from_s_loc,t.to_s_loc,t.origin_custodian,"
                   "t.dest_custodian,t.state,t.department FROM pam_transfer t JOIN pam_asset a ON "
                   "a.id=t.asset WHERE t.company=?1 AND (?2='' OR t.department=?2) AND t.state "
                   "IN('APPROVED','FAILED') AND t.move_type='PERMANENT' AND t.id>?3 AND (?5='' OR "
-                  "substr(t.tag,1,length(?5))=?5) AND ?6=?6 ORDER BY t.id LIMIT ?4"},
+                  "substr(t.tag,1,length(?5))=?5) AND EXISTS(SELECT 1 FROM pam_member pm WHERE "
+                  "pm.company=?1 AND pm.user=?6 AND pm.department=t.department) ORDER BY t.id "
+                  "LIMIT ?4"},
         {"batches",
          "SELECT b.id,b.method,b.state,b.created_by,b.created_at,b.locked_at,(SELECT count(*) FROM "
          "pam_batch_line l WHERE l.batch=b.id) lines,(SELECT count(*) FROM pam_batch_line l WHERE "
@@ -315,7 +336,8 @@ static const char *queue_sql(const char *queue) {
          "SELECT f.rowid id,f.asset,f.rule,f.detail,a.tag,a.tag_raw,a.description,a.po,a.cost_raw,"
          "a.s_loc_raw,a.serial_raw,f.department FROM pam_flag f JOIN pam_asset a ON a.id=f.asset "
          "WHERE f.company=?1 AND (?2='' OR f.department=?2) AND f.state='OPEN' AND f.rowid>?3 AND "
-         "(?5='' OR f.rule=?5) AND ?6=?6 ORDER BY f.rowid LIMIT ?4"},
+         "(?5='' OR f.rule=?5) AND EXISTS(SELECT 1 FROM pam_member pm WHERE pm.company=?1 AND "
+         "pm.user=?6 AND pm.department=f.department) ORDER BY f.rowid LIMIT ?4"},
         {"lookups",
          "SELECT rowid id,kind,raw,(SELECT count(*) FROM pam_asset a WHERE a.company=l.company AND "
          "(CASE l.kind WHEN 'MANUFACTURER' THEN a.manufacturer_raw ELSE a.m_loc_raw END)=l.raw) "
@@ -326,7 +348,8 @@ static const char *queue_sql(const char *queue) {
          "d.requested_at,d.decided_by,d.state,d.department FROM pam_disposal d JOIN pam_asset a ON "
          "a.id=d.asset WHERE d.company=?1 AND (?2='' OR d.department=?2) AND d.state "
          "IN('SUBMITTED','APPROVED') AND d.id>?3 AND (?5='' OR substr(a.tag,1,length(?5))=?5) AND "
-         "?6=?6 ORDER BY d.id LIMIT ?4"},
+         "EXISTS(SELECT 1 FROM pam_member pm WHERE pm.company=?1 AND pm.user=?6 AND "
+         "pm.department=d.department) ORDER BY d.id LIMIT ?4"},
     };
     for (size_t i = 0; i < sizeof queues / sizeof *queues; ++i)
         if (!strcmp(queues[i].name, queue))

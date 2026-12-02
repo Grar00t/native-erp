@@ -278,6 +278,33 @@ int pam_location_add(Store *s, const char *user, const char *company, const char
     return done(s, ok);
 }
 
+static int member_role(const char *role) {
+    return role && (!strcmp(role, "custodian") || !strcmp(role, "inventory") ||
+                    !strcmp(role, "pam_admin") || !strcmp(role, "approver") ||
+                    !strcmp(role, "viewer"));
+}
+
+int pam_member_add(Store *s, const char *user, const char *company, const char *department,
+                   const char *member, const char *role) {
+    if (!access_require(s, user, company, "pam", "admin", department))
+        return 0;
+    if (!filled(department) || !filled(member) || !member_role(role))
+        return fail(s, "INVALID_MEMBER");
+    if (!store_begin(s))
+        return 0;
+    int ok = qx(s, "INSERT INTO pam_member VALUES(?1,?2,?3,?4)", "tttt", company, department,
+                member, role);
+    if (ok) {
+        char *d = sqlite3_mprintf("member=%q;role=%q", member, role);
+        ok = d && event(s, company, department, "PAM_MEMBER", user, d);
+        sqlite3_free(d);
+    } else {
+        (void)(constraint(s, "UNIQUE", "MEMBER_EXISTS") ||
+               constraint(s, "FOREIGN", "UNKNOWN_REFERENCE"));
+    }
+    return done(s, ok);
+}
+
 /* ---- import (data-quality rules DQ1-DQ8) -------------------------------------------------- */
 static int flag(Store *s, int64_t asset, const char *rule, const char *detail) {
     return qx(s,

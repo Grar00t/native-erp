@@ -114,7 +114,7 @@ public sealed partial class MainWindow : Window
     }
 
     public void Navigate(Page page) { _page = page; _selectedRef = null; _pamDirty = true; _status = ""; Rebuild(); }
-    public void SelectCompany(string code) { _company = code; _selectedRef = null; _pamDept = ""; _pamDirty = true; RefreshPermissions(); Rebuild(); }
+    public void SelectCompany(string code) { _company = code; _selectedRef = null; _pamDept = ""; _pamWorkspaceDept = ""; _pamDirty = true; PamShellInvalidate(); RefreshPermissions(); Rebuild(); }
     public void SetSearch(string term)
     {
         _term = term;

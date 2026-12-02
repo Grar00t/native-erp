@@ -20,7 +20,7 @@ namespace NativeErp.Ui.Tests;
 public class ScreenTests(ITestOutputHelper log)
 {
     public static IEnumerable<object[]> Screens() =>
-        new[] { "shell-empty", "home-clerk", "records", "purchasing-viewer", "accounts", "pam-exceptions", "pam-session", "pdf-inspector", "image-processing" }
+        new[] { "shell-empty", "home-clerk", "records", "purchasing-viewer", "accounts", "pam-department", "pam-exceptions", "pam-session", "pdf-inspector", "image-processing" }
             .Select(s => new object[] { s });
 
     /// <summary>The window to capture and how to close everything it opened.</summary>
@@ -49,7 +49,7 @@ public class ScreenTests(ITestOutputHelper log)
         var user = screen switch
         {
             "home-clerk" => Workspace.Clerk, "purchasing-viewer" => Workspace.Viewer,
-            "accounts" => Workspace.Approver, "pam-exceptions" => PamSeed.Inv1, "pam-session" => PamSeed.Inv1, _ => Workspace.Admin,
+            "accounts" => Workspace.Approver, "pam-department" => Workspace.Admin, "pam-exceptions" => PamSeed.Inv1, "pam-session" => PamSeed.Inv1, _ => Workspace.Admin,
         };
         var win = Shots.Open(w, lang, theme, user);
         switch (screen)
@@ -57,6 +57,9 @@ public class ScreenTests(ITestOutputHelper log)
             case "records": win.Navigate(Page.Records); Shots.Rows(win); win.Select("TEST-C-1"); Shots.Rows(win); break;
             case "purchasing-viewer": win.Navigate(Page.Purchasing); win.Select("TEST-PO-2"); break;
             case "accounts": win.Navigate(Page.Accounts); break;
+            case "pam-department":
+                win.Navigate(Page.Assets); win.PamSelectQueue("workspace"); PamWait(win);
+                break;
             case "pam-exceptions":
                 win.Navigate(Page.Assets); win.PamSelectQueue("exceptions"); PamWait(win);
                 _ = win.PamSelect(win.PamRows.First(r => r["kind"] == "LOCATION_MISMATCH").Id); PamWait(win);

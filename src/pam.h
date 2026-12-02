@@ -36,6 +36,9 @@ int pam_department_add(Store *s, const char *user, const char *company, const ch
                        const char *name_en, const char *name_ar);
 int pam_location_add(Store *s, const char *user, const char *company, const char *s_loc,
                      const char *m_loc, const char *department, const char *custodian);
+/* Department membership scopes queue reads. One user has one PAM role in one department. */
+int pam_member_add(Store *s, const char *user, const char *company, const char *department,
+                   const char *member, const char *role);
 
 /* One spreadsheet row. Values are stored as entered; data-quality rules raise flags and
    pending lookups. Returns the asset id, or 0 ("DUPLICATE_TAG:<file>:<row>", ...). */

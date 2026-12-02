@@ -13,6 +13,11 @@ static const char *const pam_schema_sql[] = {
     "department TEXT NOT NULL,custodian TEXT NOT NULL REFERENCES users(name),"
     "PRIMARY KEY(company,s_loc),FOREIGN KEY(company,department) REFERENCES "
     "pam_department(company,code)) WITHOUT ROWID;",
+    "CREATE TABLE pam_member(company TEXT NOT NULL,department TEXT NOT NULL,"
+    "user TEXT NOT NULL REFERENCES users(name),role TEXT NOT NULL CHECK(role IN('custodian',"
+    "'inventory','pam_admin','approver','viewer')),PRIMARY KEY(company,department,user),"
+    "FOREIGN KEY(company,department) REFERENCES pam_department(company,code)) WITHOUT ROWID;"
+    "CREATE INDEX pam_member_user ON pam_member(company,user,department);",
 
     "CREATE TABLE pam_asset(id INTEGER PRIMARY KEY,company TEXT NOT NULL,department TEXT NOT NULL,"
     "tag TEXT,tag_raw TEXT NOT NULL,stock_no TEXT NOT NULL,description TEXT NOT NULL,"
@@ -175,6 +180,14 @@ static const char *const pam_schema_sql[] = {
     "IN('SUBMITTED','APPROVED') THEN 1 ELSE -1 END,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON "
     "CONFLICT DO UPDATE SET n=n+excluded.n,updated_at=excluded.updated_at;END;",
     NULL};
+
+/* Incremental pieces for stores that already have the first PAM schema. */
+static const char pam_member_schema_sql[] =
+    "CREATE TABLE IF NOT EXISTS pam_member(company TEXT NOT NULL,department TEXT NOT NULL,"
+    "user TEXT NOT NULL REFERENCES users(name),role TEXT NOT NULL CHECK(role IN('custodian',"
+    "'inventory','pam_admin','approver','viewer')),PRIMARY KEY(company,department,user),"
+    "FOREIGN KEY(company,department) REFERENCES pam_department(company,code)) WITHOUT ROWID;"
+    "CREATE INDEX IF NOT EXISTS pam_member_user ON pam_member(company,user,department);";
 
 /* Roles and permissions for the PAM module, added to the product role table. */
 static const char pam_roles_sql[] =
