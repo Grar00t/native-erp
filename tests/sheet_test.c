@@ -18,11 +18,12 @@ static int has_entry(const unsigned char*z,size_t n,const char*name){
  return 0;
 }
 int main(void){
- SheetBook*b=sheet_book_new();CHECK(b);int s=sheet_add(b,"Assets");CHECK(s>=0);CHECK(sheet_add(b,"Assets")<0);
+ SheetBook*b=sheet_book_new();CHECK(b);int s=sheet_add(b,"Assets");CHECK(s>=0);CHECK(sheet_add(b,"Assets")<0);CHECK(sheet_add(b,"Bad\vName")<0);CHECK(!sheet_set(b,s,2,0,"bad\vtext"));
  CHECK(sheet_set(b,s,0,0,"TAG"));CHECK(sheet_set(b,s,0,1,"Description"));CHECK(sheet_set(b,s,1,0,"KU080158"));CHECK(sheet_set(b,s,1,1,"Microscope, TEST"));
  unsigned rows=0,cols=0;sheet_dimensions(b,s,&rows,&cols);CHECK(rows==2&&cols==2);CHECK(!strcmp(sheet_get(b,s,1,1),"Microscope, TEST"));
  ExportReceipt csv={0},xlsx={0};CHECK(sheet_csv_export(b,s,&csv));CHECK(csv.length==46);CHECK(strstr(csv.data,"TAG,Description\r\n")!=NULL);CHECK(strstr(csv.data,"KU080158,\"Microscope, TEST\"\r\n")!=NULL);
  char digest[65];CHECK(hash_sha256(csv.data,csv.length,digest)&&!strcmp(digest,csv.sha256));
+ for(int i=0;i<3;++i){char nm[8];snprintf(nm,sizeof nm,"S%d",i);int x=sheet_add(b,nm);CHECK(x>=0);CHECK(sheet_set(b,x,0,0,"x"));}
  CHECK(sheet_xlsx_export(b,&xlsx));CHECK(xlsx.length>100);CHECK(!memcmp(xlsx.data,"PK\x03\x04",4));
  CHECK(has_entry((unsigned char*)xlsx.data,xlsx.length,"[Content_Types].xml"));CHECK(has_entry((unsigned char*)xlsx.data,xlsx.length,"xl/workbook.xml"));CHECK(has_entry((unsigned char*)xlsx.data,xlsx.length,"xl/worksheets/sheet1.xml"));
  CHECK(has_bytes((unsigned char*)xlsx.data,xlsx.length,"Microscope, TEST"));CHECK(hash_sha256(xlsx.data,xlsx.length,digest)&&!strcmp(digest,xlsx.sha256));
