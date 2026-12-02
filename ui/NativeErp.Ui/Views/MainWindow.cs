@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
@@ -226,6 +227,7 @@ public sealed partial class MainWindow : Window
         Grid.SetColumn(label, 1);
         content.Children.Add(label);
         var button = new Button { Content = content, Name = name };
+        AutomationProperties.SetName(button, text);
         button.Classes.Add("nav");
         return button;
     }

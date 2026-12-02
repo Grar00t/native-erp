@@ -1,4 +1,5 @@
 using System.Linq;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -50,6 +51,8 @@ public class AcceptanceTests
 
         var english = Shots.Open(w, Lang.En, ThemeVariant.Light);
         foreach (var name in names) Assert.True(Tree.Has(english, name + "Icon"), name);
+        Assert.Equal("Home", AutomationProperties.GetName(Tree.Named<Button>(english, "NavHome")));
+        Assert.Equal("PDF inspector", AutomationProperties.GetName(Tree.Named<Button>(english, "NavPdf")));
         var lefts = names.Select(name => Tree.Bounds(Tree.Named<Control>(english, name + "Icon"), english).X).ToArray();
         Assert.All(lefts, x => Assert.Equal(lefts[0], x, 1));
         var pdf = Tree.Named<Avalonia.Controls.Shapes.Path>(english, "NavPdfIcon");
