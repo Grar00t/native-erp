@@ -38,6 +38,8 @@ internal static partial class Native
     [LibraryImport(Lib, StringMarshalling = U)] internal static partial IntPtr erp_pam_locations(IntPtr s, string user, string company);
     [LibraryImport(Lib, StringMarshalling = U)] internal static partial IntPtr erp_pam_members(IntPtr s, string user, string company, string department);
     [LibraryImport(Lib, StringMarshalling = U)] internal static partial IntPtr erp_pam_summary(IntPtr s, string user, string company, string department);
+    [LibraryImport(Lib, StringMarshalling = U)] internal static partial IntPtr erp_pam_exception_age(IntPtr s, string user, string company, string department);
+    [LibraryImport(Lib, StringMarshalling = U)] internal static partial IntPtr erp_pam_oldest_exceptions(IntPtr s, string user, string company, string department, string afterStamp, long afterId, long limit);
     [LibraryImport(Lib, StringMarshalling = U)] internal static partial IntPtr erp_pam_page(IntPtr s, string user, string company, string department, string queue, string term, long after, int limit);
     [LibraryImport(Lib, StringMarshalling = U)] internal static partial IntPtr erp_pam_asset(IntPtr s, string user, string company, long id);
     [LibraryImport(Lib, StringMarshalling = U)] internal static partial IntPtr erp_pam_session(IntPtr s, string user, string company, long session);
@@ -155,10 +157,15 @@ public sealed partial class ErpStore
         => Rows(JsonDocument.Parse(Read(h => Native.erp_pam_locations(h, User, company))).RootElement);
     public IReadOnlyList<PamRow> PamMembers(string company, string department)
         => Rows(JsonDocument.Parse(Read(h => Native.erp_pam_members(h, User, company, department))).RootElement);
+    public IReadOnlyList<PamRow> PamSummaryRows(string company, string department)
+        => Rows(JsonDocument.Parse(Read(h => Native.erp_pam_summary(h, User, company, department))).RootElement);
     /// <summary>Queue counts from the maintained summary table ("" = all departments).</summary>
     public IReadOnlyDictionary<string, long> PamSummary(string company, string department)
-        => Rows(JsonDocument.Parse(Read(h => Native.erp_pam_summary(h, User, company, department))).RootElement)
-            .ToDictionary(r => r["queue"], r => r.Long("n"));
+        => PamSummaryRows(company, department).ToDictionary(r => r["queue"], r => r.Long("n"));
+    public IReadOnlyList<PamRow> PamExceptionAge(string company, string department)
+        => Rows(JsonDocument.Parse(Read(h => Native.erp_pam_exception_age(h, User, company, department))).RootElement);
+    public IReadOnlyList<PamRow> PamOldestExceptions(string company, string department, int limit = 5)
+        => Rows(JsonDocument.Parse(Read(h => Native.erp_pam_oldest_exceptions(h, User, company, department, "", 0, limit))).RootElement);
     public PamPage PamPage(string company, string department, string queue, string term, long after, int limit)
     {
         var root = JsonDocument.Parse(Read(h => Native.erp_pam_page(h, User, company, department, queue, term, after, limit))).RootElement;

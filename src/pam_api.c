@@ -284,6 +284,42 @@ ERP_API char *erp_pam_summary(Store *s, const char *user, const char *company,
                             "ttt", company, department, user));
 }
 
+/* Open-exception age buckets for the overview chart. This is a grouped summary read over the
+   open queue, not a register scan. */
+ERP_API char *erp_pam_exception_age(Store *s, const char *user, const char *company,
+                                    const char *department) {
+    if (!view(s, user, company))
+        return NULL;
+    return array(s, prepare(s,
+                            "SELECT CASE WHEN CAST(julianday('now')-julianday(scanned_at) AS "
+                            "INTEGER)<=7 THEN '0-7' WHEN CAST(julianday('now')-julianday(scanned_at) "
+                            "AS INTEGER)<=30 THEN '8-30' ELSE '>30' END bucket,count(*) n FROM "
+                            "pam_exception e WHERE e.company=?1 AND (?2='' OR e.department=?2) AND "
+                            "e.state IN('OPEN','VERIFYING') AND EXISTS(SELECT 1 FROM pam_member pm "
+                            "WHERE pm.company=?1 AND pm.user=?3 AND pm.department=e.department) "
+                            "GROUP BY 1 ORDER BY 1",
+                            "ttt", company, department, user));
+}
+
+/* Oldest open exceptions, keyset-paged by (scanned_at,id): pass the last row's scanned_at and id
+   to read the next page. The overview uses only the first page of five. */
+ERP_API char *erp_pam_oldest_exceptions(Store *s, const char *user, const char *company,
+                                        const char *department, const char *after_stamp,
+                                        int64_t after_id, int64_t limit) {
+    if (!view(s, user, company))
+        return NULL;
+    return array(s, prepare(s,
+                            "SELECT e.id,e.kind,e.tag,a.description,e.oracle_s_loc,e.scanned_s_loc,"
+                            "e.scanned_at,CAST(julianday('now')-julianday(e.scanned_at) AS INTEGER) "
+                            "age_days,e.department FROM pam_exception e LEFT JOIN pam_asset a ON "
+                            "a.company=e.company AND a.tag=e.tag WHERE e.company=?1 AND (?2='' OR "
+                            "e.department=?2) AND e.state IN('OPEN','VERIFYING') AND (?3='' OR "
+                            "e.scanned_at>?3 OR (e.scanned_at=?3 AND e.id>?4)) AND EXISTS(SELECT 1 "
+                            "FROM pam_member pm WHERE pm.company=?1 AND pm.user=?6 AND "
+                            "pm.department=e.department) ORDER BY e.scanned_at,e.id LIMIT ?5",
+                            "tttiit", company, department, after_stamp, after_id, limit, user));
+}
+
 /* Queue definitions. ?1 company, ?2 department ('' = all), ?3 after id, ?4 limit, ?5 term
    (prefix on TAG, SERIAL #, S/LOC or P.O.), ?6 acting user. Each selects the paging key first. */
 static const char *queue_sql(const char *queue) {

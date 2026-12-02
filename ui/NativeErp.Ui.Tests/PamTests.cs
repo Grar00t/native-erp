@@ -109,6 +109,30 @@ public class PamTests(ITestOutputHelper log)
     }
 
     [AvaloniaFact]
+    public void Overview_uses_summary_buckets_keyset_oldest_rows_and_cards_open_queues()
+    {
+        using var w = new Workspace();
+        PamSeed.Seed(w);
+        using (var s = w.As(Workspace.Admin))
+        {
+            var bucket = Assert.Single(s.PamExceptionAge(C, ""));
+            Assert.Equal("0-7", bucket["bucket"]);
+            Assert.Equal(3, bucket.Long("n"));
+            Assert.Equal(3, s.PamOldestExceptions(C, "").Count);
+            Assert.Equal(2, s.PamOldestExceptions(C, "", 2).Count);
+        }
+        var win = Open(w, Workspace.Admin, "overview");
+        Assert.True(Tree.Has(win, "OverviewAgeChart"));
+        Assert.True(Tree.Has(win, "OverviewOldest"));
+        Assert.True(Tree.Has(win, "OverviewUpdated"));
+        Assert.Equal("4", Named<TextBlock>(win, "OverviewValue-register")!.Text);
+        var card = Named<Button>(win, "OverviewCard-exceptions")!;
+        card.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal("exceptions", win.PamQueue);
+        win.Close();
+    }
+
+    [AvaloniaFact]
     public void Department_workspace_lists_members_locations_and_gates_admin_actions()
     {
         using var w = new Workspace();

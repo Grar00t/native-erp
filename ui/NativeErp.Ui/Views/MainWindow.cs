@@ -325,7 +325,7 @@ public sealed partial class MainWindow : Window
             Page.Accounts => "accounts.title", Page.Assets => "pam.title", _ => "home.title",
         });
         Put(Text(title, 27, "TextPrimary", FontWeight.SemiBold, "PageTitle"), 0);
-        Put(_page == Page.Assets ? PamKpis() : BuildKpis(), 1);
+        if (_page != Page.Assets) Put(BuildKpis(), 1);
         if (_status.Length > 0) Put(Text(_status, 14, "Danger", name: "StatusLine"), 2, 16);
 
         Control body;
