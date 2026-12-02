@@ -271,6 +271,15 @@ int main(int argc, char **argv) {
     int64_t bad = 0;
     CHECK(audit_verify(&s, &bad));
     CHECK(scalar(&s, "SELECT count(*) FROM event WHERE action LIKE 'PAM_%'") > 20);
+
+    /* An existing store upgraded to membership keeps its users' access: global administrators become
+       pam_admin members and existing PAM roles keep their role in every existing department. */
+    CHECK(sqlite3_exec(s.db, "DROP TABLE pam_member; DROP TABLE pam_document", 0, 0, 0) == SQLITE_OK);
+    store_close(&s);
+    CHECK(store_open(&s, path));
+    CHECK(scalar(&s, "SELECT count(*) FROM pam_member WHERE company='TEST' AND department='ENV' AND user='admin' AND role='pam_admin'") == 1);
+    CHECK(scalar(&s, "SELECT count(*) FROM pam_member WHERE company='TEST' AND department='ENV' AND user='custa' AND role='custodian'") == 1);
+    CHECK(scalar(&s, "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='pam_document'") == 1);
     store_close(&s);
     RecoveryCounts counts = {0};
     CHECK(recovery_verify(path, &counts) == REC_OK);

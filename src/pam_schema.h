@@ -193,6 +193,16 @@ static const char pam_member_schema_sql[] =
     "'inventory','pam_admin','approver','viewer')),PRIMARY KEY(company,department,user),"
     "FOREIGN KEY(company,department) REFERENCES pam_department(company,code)) WITHOUT ROWID;"
     "CREATE INDEX IF NOT EXISTS pam_member_user ON pam_member(company,user,department);";
+static const char pam_member_backfill_sql[] =
+    "INSERT OR IGNORE INTO pam_member(company,department,user,role) "
+    "SELECT company,department,user,CASE min(priority) WHEN 0 THEN 'pam_admin' WHEN 1 THEN "
+    "'pam_admin' WHEN 2 THEN 'approver' WHEN 3 THEN 'inventory' WHEN 4 THEN 'custodian' ELSE "
+    "'viewer' END FROM (SELECT d.company,d.code department,ur.user,CASE ur.role WHEN 'admin' "
+    "THEN 0 WHEN 'pam_admin' THEN 1 WHEN 'approver' THEN 2 WHEN 'inventory' THEN 3 WHEN "
+    "'custodian' THEN 4 ELSE 5 END priority FROM user_roles ur JOIN users u ON u.name=ur.user "
+    "AND u.active=1 JOIN pam_department d ON (d.company=ur.company OR ur.company='*') WHERE "
+    "ur.role IN('admin','custodian','inventory','pam_admin','approver','viewer')) GROUP BY "
+    "company,department,user";
 static const char pam_document_schema_sql[] =
     "CREATE TABLE IF NOT EXISTS pam_document(asset INTEGER NOT NULL REFERENCES pam_asset(id),"
     "kind TEXT NOT NULL CHECK(kind IN('TRANSFER','DISPOSAL')),path TEXT NOT NULL "
