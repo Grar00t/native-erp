@@ -98,6 +98,10 @@ public static class PamSeed
             s.PamDepartmentAdd(Workspace.Company, "FIRE", "Fire Department", "إدارة الإطفاء");
             s.PamLocationAdd(Workspace.Company, RoomA, "BASIC SCIENCE", "ENV", CustA);
             s.PamLocationAdd(Workspace.Company, RoomB, "BASIC SCIENCE", "ENV", CustB);
+            foreach (var (u, role) in new[] { (Workspace.Admin, "pam_admin"), (Inv1, "inventory"), (Inv2, "inventory"),
+                                              (CustA, "custodian"), (CustB, "custodian"), (PamAdmin, "pam_admin"),
+                                              (Workspace.Approver, "approver"), (Workspace.Viewer, "viewer") })
+                s.PamMemberAdd(Workspace.Company, "ENV", u, role);
         }
         using (var a = w.As(PamAdmin))
         {

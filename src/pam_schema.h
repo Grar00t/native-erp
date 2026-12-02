@@ -13,6 +13,11 @@ static const char *const pam_schema_sql[] = {
     "department TEXT NOT NULL,custodian TEXT NOT NULL REFERENCES users(name),"
     "PRIMARY KEY(company,s_loc),FOREIGN KEY(company,department) REFERENCES "
     "pam_department(company,code)) WITHOUT ROWID;",
+    "CREATE TABLE pam_member(company TEXT NOT NULL,department TEXT NOT NULL,"
+    "user TEXT NOT NULL REFERENCES users(name),role TEXT NOT NULL CHECK(role IN('custodian',"
+    "'inventory','pam_admin','approver','viewer')),PRIMARY KEY(company,department,user),"
+    "FOREIGN KEY(company,department) REFERENCES pam_department(company,code)) WITHOUT ROWID;"
+    "CREATE INDEX pam_member_user ON pam_member(company,user,department);",
 
     "CREATE TABLE pam_asset(id INTEGER PRIMARY KEY,company TEXT NOT NULL,department TEXT NOT NULL,"
     "tag TEXT,tag_raw TEXT NOT NULL,stock_no TEXT NOT NULL,description TEXT NOT NULL,"
@@ -115,7 +120,12 @@ static const char *const pam_schema_sql[] = {
     "CREATE TABLE pam_custody(asset INTEGER NOT NULL REFERENCES pam_asset(id),"
     "transfer INTEGER NOT NULL REFERENCES pam_transfer(id),from_s_loc TEXT NOT NULL,"
     "to_s_loc TEXT NOT NULL,oracle_ref TEXT NOT NULL,recorded_at TEXT NOT NULL,"
-    "PRIMARY KEY(asset,transfer)) WITHOUT ROWID;",
+    "PRIMARY KEY(asset,transfer)) WITHOUT ROWID;"
+    "CREATE TABLE pam_document(asset INTEGER NOT NULL REFERENCES pam_asset(id),kind TEXT NOT NULL "
+    "CHECK(kind IN('TRANSFER','DISPOSAL')),path TEXT NOT NULL CHECK(length(path)>0),"
+    "sha256 TEXT NOT NULL CHECK(length(sha256)=64),added_by TEXT NOT NULL REFERENCES users(name),"
+    "added_at TEXT NOT NULL);"
+    "CREATE INDEX pam_document_asset ON pam_document(asset);",
 
     "CREATE TABLE pam_disposal(id INTEGER PRIMARY KEY,company TEXT NOT NULL,"
     "department TEXT NOT NULL,asset INTEGER NOT NULL REFERENCES pam_asset(id),"
@@ -175,6 +185,30 @@ static const char *const pam_schema_sql[] = {
     "IN('SUBMITTED','APPROVED') THEN 1 ELSE -1 END,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON "
     "CONFLICT DO UPDATE SET n=n+excluded.n,updated_at=excluded.updated_at;END;",
     NULL};
+
+/* Incremental pieces for stores that already have the first PAM schema. */
+static const char pam_member_schema_sql[] =
+    "CREATE TABLE IF NOT EXISTS pam_member(company TEXT NOT NULL,department TEXT NOT NULL,"
+    "user TEXT NOT NULL REFERENCES users(name),role TEXT NOT NULL CHECK(role IN('custodian',"
+    "'inventory','pam_admin','approver','viewer')),PRIMARY KEY(company,department,user),"
+    "FOREIGN KEY(company,department) REFERENCES pam_department(company,code)) WITHOUT ROWID;"
+    "CREATE INDEX IF NOT EXISTS pam_member_user ON pam_member(company,user,department);";
+static const char pam_member_backfill_sql[] =
+    "INSERT OR IGNORE INTO pam_member(company,department,user,role) "
+    "SELECT company,department,user,CASE min(priority) WHEN 0 THEN 'pam_admin' WHEN 1 THEN "
+    "'pam_admin' WHEN 2 THEN 'approver' WHEN 3 THEN 'inventory' WHEN 4 THEN 'custodian' ELSE "
+    "'viewer' END FROM (SELECT d.company,d.code department,ur.user,CASE ur.role WHEN 'admin' "
+    "THEN 0 WHEN 'pam_admin' THEN 1 WHEN 'approver' THEN 2 WHEN 'inventory' THEN 3 WHEN "
+    "'custodian' THEN 4 ELSE 5 END priority FROM user_roles ur JOIN users u ON u.name=ur.user "
+    "AND u.active=1 JOIN pam_department d ON (d.company=ur.company OR ur.company='*') WHERE "
+    "ur.role IN('admin','custodian','inventory','pam_admin','approver','viewer')) GROUP BY "
+    "company,department,user";
+static const char pam_document_schema_sql[] =
+    "CREATE TABLE IF NOT EXISTS pam_document(asset INTEGER NOT NULL REFERENCES pam_asset(id),"
+    "kind TEXT NOT NULL CHECK(kind IN('TRANSFER','DISPOSAL')),path TEXT NOT NULL "
+    "CHECK(length(path)>0),sha256 TEXT NOT NULL CHECK(length(sha256)=64),added_by TEXT NOT NULL "
+    "REFERENCES users(name),added_at TEXT NOT NULL);"
+    "CREATE INDEX IF NOT EXISTS pam_document_asset ON pam_document(asset);";
 
 /* Roles and permissions for the PAM module, added to the product role table. */
 static const char pam_roles_sql[] =

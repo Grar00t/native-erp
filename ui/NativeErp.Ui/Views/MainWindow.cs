@@ -33,6 +33,8 @@ public sealed partial class MainWindow : Window
     private readonly string _path;
     private readonly string _user;
     private ErpStore? _store;
+    private static bool _compactDensity = Workspace.CompactDensity();
+    private static double RowHeight => (double)Application.Current!.FindResource(_compactDensity ? "RowHeightCompact" : "RowHeight")!;
     private string _company = "";
     private Page _page = Page.Home;
     private Scope _scope = Scope.All;
@@ -113,8 +115,16 @@ public sealed partial class MainWindow : Window
         Rebuild();
     }
 
+    public void SetCompactDensity(bool compact)
+    {
+        _compactDensity = compact;
+        try { Workspace.SaveCompactDensity(compact); } catch (Exception) { /* preference only */ }
+        Rebuild();
+    }
+    public bool CompactDensity => _compactDensity;
+
     public void Navigate(Page page) { _page = page; _selectedRef = null; _pamDirty = true; _status = ""; Rebuild(); }
-    public void SelectCompany(string code) { _company = code; _selectedRef = null; _pamDept = ""; _pamDirty = true; RefreshPermissions(); Rebuild(); }
+    public void SelectCompany(string code) { _company = code; _selectedRef = null; _pamDept = ""; _pamWorkspaceDept = ""; _pamDirty = true; PamShellInvalidate(); RefreshPermissions(); Rebuild(); }
     public void SetSearch(string term)
     {
         _term = term;
@@ -282,9 +292,17 @@ public sealed partial class MainWindow : Window
         lang.HorizontalContentAlignment = HorizontalAlignment.Center;
         lang.Click += (_, _) => SetLanguage(Loc.Current == Lang.En ? Lang.Ar : Lang.En);
 
+        var density = Button(Loc.T(_compactDensity ? "density.compact" : "density.comfortable"), "secondary", "DensityToggle");
+        density.VerticalAlignment = VerticalAlignment.Center;
+        density.Width = 112;
+        density.HorizontalContentAlignment = HorizontalAlignment.Center;
+        density.Margin = new Thickness(Sp(2), 0, 0, 0);
+        density.Click += (_, _) => SetCompactDensity(!_compactDensity);
+
         var g = new Grid { Name = "TopBar", Margin = new Thickness(Sp(6), 0) };
         g.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         g.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
+        g.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         g.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         g.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         g.Children.Add(switcher);
@@ -293,6 +311,8 @@ public sealed partial class MainWindow : Window
         g.Children.Add(search);
         Grid.SetColumn(lang, 3);
         g.Children.Add(lang);
+        Grid.SetColumn(density, 4);
+        g.Children.Add(density);
         return new Border { Child = g, BorderThickness = new Thickness(0, 0, 0, 1) }
             .Brush(Border.BackgroundProperty, "Surface").Brush(Border.BorderBrushProperty, "Border");
     }
@@ -325,7 +345,7 @@ public sealed partial class MainWindow : Window
             Page.Accounts => "accounts.title", Page.Assets => "pam.title", _ => "home.title",
         });
         Put(Text(title, 27, "TextPrimary", FontWeight.SemiBold, "PageTitle"), 0);
-        Put(_page == Page.Assets ? PamKpis() : BuildKpis(), 1);
+        if (_page != Page.Assets) Put(BuildKpis(), 1);
         if (_status.Length > 0) Put(Text(_status, 14, "Danger", name: "StatusLine"), 2, 16);
 
         Control body;
@@ -573,7 +593,7 @@ public sealed partial class MainWindow : Window
     private Control RowView(RecordRow r)
     {
         var row = Columns(RecordWidths);
-        row.Height = 32;
+        row.Height = RowHeight;
         row.Children.Add(Cell(Loc.T("kind." + (int)r.Kind), 0, brush: "TextSecondary"));
         var reference = Cell(r.Ref, 1, weight: FontWeight.SemiBold);
         reference.FlowDirection = FlowDirection.LeftToRight;
@@ -590,7 +610,7 @@ public sealed partial class MainWindow : Window
     private Control RecordsTable()
     {
         var header = Columns(RecordWidths);
-        header.Height = 32;
+        header.Height = RowHeight;
         string[] cols = { "col.kind", "col.ref", "col.details", "col.state", "col.qty", "col.amount" };
         for (int i = 0; i < cols.Length; i++)
             header.Children.Add(Cell(Loc.T(cols[i]), i, i >= 4, "TextSecondary", FontWeight.SemiBold, 11));
@@ -743,7 +763,7 @@ public sealed partial class MainWindow : Window
     {
         var table = new StackPanel { Name = "RecordsTable" };
         var header = Columns(RecordWidths);
-        header.Height = 32;
+        header.Height = RowHeight;
         string[] cols = { "col.kind", "col.ref", "col.details", "col.state", "col.qty", "col.amount" };
         for (int i = 0; i < cols.Length; i++)
             header.Children.Add(Cell(Loc.T(cols[i]), i, i >= 4, "TextSecondary", FontWeight.SemiBold, 11));
@@ -937,7 +957,7 @@ public sealed partial class MainWindow : Window
         var widths = new[] { new GridLength(160), new GridLength(1, GridUnitType.Star), new GridLength(110), new GridLength(150), new GridLength(150) };
         var table = new StackPanel { Name = "TrialBalanceTable" };
         var header = Columns(widths);
-        header.Height = 32;
+        header.Height = RowHeight;
         string[] cols = { "col.code", "col.name", "col.type", "col.debit", "col.credit" };
         for (int i = 0; i < cols.Length; i++)
             header.Children.Add(Cell(Loc.T(cols[i]), i, i >= 3, "TextSecondary", FontWeight.SemiBold, 11));

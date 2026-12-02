@@ -95,6 +95,14 @@ int main(int argc, char **argv) {
     CHECK(pam_location_add(&s, "admin", "TEST", "1.CB.GR.304", "BASIC SCIENCE", "ENV", "custb"));
     CHECK(!pam_location_add(&s, "admin", "TEST", "1.CM.01. 380", "X", "ENV", "custa") &&
           ERR("SLOC_FORMAT"));
+    CHECK(!pam_member_add(&s, "view", "TEST", "ENV", "inv1", "inventory") &&
+          ERR("DENIED:pam.admin"));
+    for (size_t i = 0; i < sizeof users / sizeof *users; ++i)
+        CHECK(pam_member_add(&s, "admin", "TEST", "ENV", users[i][0], users[i][1]));
+    CHECK(!pam_member_add(&s, "admin", "TEST", "ENV", "inv1", "viewer") && ERR("MEMBER_EXISTS"));
+    CHECK(!pam_member_add(&s, "admin", "TEST", "ENV", "inv1", "owner") && ERR("INVALID_MEMBER"));
+    CHECK(scalar(&s, "SELECT count(*) FROM pam_member WHERE company='TEST' AND department='ENV'") ==
+          (int64_t)(sizeof users / sizeof *users));
 
     /* Import with the observed defects. */
     int64_t a1 = row(&s, "pamadm", 1, "KU080158", "SN-1", "APP;IED BIOSYST", "PO-7", "4,500.00",
@@ -232,6 +240,16 @@ int main(int argc, char **argv) {
     CHECK(text_is(&s, "SELECT s_loc FROM pam_asset WHERE tag='KU080158'", "1.CB.GR.304"));
     CHECK(scalar(&s, "SELECT count(*) FROM pam_custody") == 1);
 
+    /* Transfer/disposal evidence: metadata and digest only; the file itself stays in the workspace. */
+    const char *digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    CHECK(!pam_document_add(&s, "view", "TEST", a1, "TRANSFER", "pam-documents/test.txt", digest) &&
+          ERR("DENIED:pam.request"));
+    CHECK(!pam_document_add(&s, "custa", "TEST", a1, "TRANSFER", "pam-documents/test.txt", "bad") &&
+          ERR("INVALID_DOCUMENT"));
+    int64_t doc = pam_document_add(&s, "custa", "TEST", a1, "TRANSFER", "pam-documents/test.txt", digest);
+    CHECK(doc > 0);
+    CHECK(scalar(&s, "SELECT count(*) FROM pam_document WHERE asset=1 AND kind='TRANSFER'") == 1);
+
     /* Disposal: requester cannot approve; removal needs the Oracle reference. */
     int64_t d = pam_disposal_request(&s, "custa", "TEST", "KU080159", "Broken screen");
     CHECK(d > 0);
@@ -253,9 +271,25 @@ int main(int argc, char **argv) {
     int64_t bad = 0;
     CHECK(audit_verify(&s, &bad));
     CHECK(scalar(&s, "SELECT count(*) FROM event WHERE action LIKE 'PAM_%'") > 20);
+
+    /* An existing store upgraded to membership keeps its users' access: global administrators become
+       pam_admin members and existing PAM roles keep their role in every existing department. */
+    CHECK(sqlite3_exec(s.db, "DROP TABLE pam_member; DROP TABLE pam_document", 0, 0, 0) == SQLITE_OK);
     store_close(&s);
+    CHECK(store_open(&s, path));
+    CHECK(scalar(&s, "SELECT count(*) FROM pam_member WHERE company='TEST' AND department='ENV' AND user='admin' AND role='pam_admin'") == 1);
+    CHECK(scalar(&s, "SELECT count(*) FROM pam_member WHERE company='TEST' AND department='ENV' AND user='custa' AND role='custodian'") == 1);
+    CHECK(scalar(&s, "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='pam_document'") == 1);
+    store_close(&s);
+
+    /* Backup validation rejects a database whose membership/document tables were dropped after
+       writes to them; accepting it would silently lose those records during recovery. */
+    sqlite3 *raw = NULL;
+    CHECK(sqlite3_open(path, &raw) == SQLITE_OK);
+    CHECK(sqlite3_exec(raw, "DROP TABLE pam_member; DROP TABLE pam_document", 0, 0, 0) == SQLITE_OK);
+    CHECK(sqlite3_close(raw) == SQLITE_OK);
     RecoveryCounts counts = {0};
-    CHECK(recovery_verify(path, &counts) == REC_OK);
+    CHECK(recovery_verify(path, &counts) == REC_FORMAT);
 
     /* A store written before PAM existed gains the module on open and still verifies. */
     snprintf(path, sizeof path, "%s/pre-pam.sqlite3", argc > 1 ? argv[1] : ".");

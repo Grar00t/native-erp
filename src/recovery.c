@@ -43,6 +43,47 @@ static int current_format(sqlite3 *db) {
     return rc == SQLITE_MISMATCH ? one_value(db, "PRAGMA user_version", "2") : rc;
 }
 
+static int object_exists(sqlite3 *db, const char *type, const char *name) {
+    sqlite3_stmt *stmt = NULL;
+    int found = sqlite3_prepare_v2(db, "SELECT 1 FROM sqlite_master WHERE type=?1 AND name=?2", -1,
+                                   &stmt, NULL) == SQLITE_OK;
+    if (found) {
+        sqlite3_bind_text(stmt, 1, type, -1, SQLITE_STATIC);
+        sqlite3_bind_text(stmt, 2, name, -1, SQLITE_STATIC);
+        found = sqlite3_step(stmt) == SQLITE_ROW;
+    }
+    sqlite3_finalize(stmt);
+    return found;
+}
+
+static int additive_object_unused(sqlite3 *db, const char *action) {
+    sqlite3_stmt *stmt = NULL;
+    int unused = sqlite3_prepare_v2(db, "SELECT 1 FROM event WHERE action=?1 LIMIT 1", -1, &stmt,
+                                    NULL) == SQLITE_OK;
+    if (unused) {
+        sqlite3_bind_text(stmt, 1, action, -1, SQLITE_STATIC);
+        unused = sqlite3_step(stmt) != SQLITE_ROW;
+    }
+    sqlite3_finalize(stmt);
+    return unused;
+}
+
+static int allow_additive_pam_schema(sqlite3 *db, Store *reference) {
+    if (!object_exists(db, "table", "pam_member")) {
+        if (!additive_object_unused(db, "PAM_MEMBER"))
+            return 0;
+        sqlite3_exec(reference->db, "DROP TABLE IF EXISTS pam_member", NULL, NULL, NULL);
+    } else if (!object_exists(db, "index", "pam_member_user"))
+        sqlite3_exec(reference->db, "DROP INDEX IF EXISTS pam_member_user", NULL, NULL, NULL);
+    if (!object_exists(db, "table", "pam_document")) {
+        if (!additive_object_unused(db, "PAM_DOCUMENT"))
+            return 0;
+        sqlite3_exec(reference->db, "DROP TABLE IF EXISTS pam_document", NULL, NULL, NULL);
+    } else if (!object_exists(db, "index", "pam_document_asset"))
+        sqlite3_exec(reference->db, "DROP INDEX IF EXISTS pam_document_asset", NULL, NULL, NULL);
+    return 1;
+}
+
 static int schema_matches(sqlite3 *db) {
     Store reference;
     int version = one_value(db, "PRAGMA user_version", "1") == SQLITE_OK ? 1 : 2;
@@ -52,6 +93,10 @@ static int schema_matches(sqlite3 *db) {
                                             (costing ? STORE_COSTING : 0) | (ext ? STORE_EXT : 0) |
                                                 (pam ? STORE_PAM : 0)))
         return 0;
+    if (pam && !allow_additive_pam_schema(db, &reference)) {
+        store_close(&reference);
+        return 0;
+    }
     const char *query = "SELECT type,name,tbl_name,sql FROM sqlite_master "
                         "WHERE name NOT GLOB 'sqlite_*' ORDER BY name,type";
     sqlite3_stmt *actual = NULL, *expected = NULL;

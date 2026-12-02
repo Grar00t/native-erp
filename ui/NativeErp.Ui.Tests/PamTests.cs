@@ -1,5 +1,7 @@
 using System;
+using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Styling;
@@ -104,6 +106,144 @@ public class PamTests(ITestOutputHelper log)
 
         using var s = w.As(PamSeed.PamAdmin);
         Assert.Equal(0, s.PamReconcile(C));
+    }
+
+    [AvaloniaFact]
+    public void Overview_uses_summary_buckets_keyset_oldest_rows_and_cards_open_queues()
+    {
+        using var w = new Workspace();
+        PamSeed.Seed(w);
+        using (var s = w.As(Workspace.Admin))
+        {
+            var bucket = Assert.Single(s.PamExceptionAge(C, ""));
+            Assert.Equal("0-7", bucket["bucket"]);
+            Assert.Equal(3, bucket.Long("n"));
+            Assert.Equal(3, s.PamOldestExceptions(C, "").Count);
+            Assert.Equal(2, s.PamOldestExceptions(C, "", 2).Count);
+        }
+        var win = Open(w, Workspace.Admin, "overview");
+        Assert.True(Tree.Has(win, "OverviewAgeChart"));
+        Assert.True(Tree.Has(win, "OverviewOldest"));
+        Assert.True(Tree.Has(win, "OverviewUpdated"));
+        Assert.Equal("4", Named<TextBlock>(win, "OverviewValue-register")!.Text);
+        var card = Named<Button>(win, "OverviewCard-exceptions")!;
+        card.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal("exceptions", win.PamQueue);
+        win.Close();
+    }
+
+    [AvaloniaFact]
+    public void Department_workspace_lists_members_locations_and_gates_admin_actions()
+    {
+        using var w = new Workspace();
+        PamSeed.Seed(w, session: false);
+
+        var win = Open(w, Workspace.Admin, "workspace");
+        Assert.True(Tree.Has(win, "WorkspaceDept-ENV"));
+        Assert.True(Tree.Has(win, "WorkspaceCount-ENV"));
+        Assert.Contains(win.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == PamSeed.CustA);
+        Assert.Contains(win.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == PamSeed.RoomA);
+        Assert.True(Named<Button>(win, "AddMemberMenu")!.IsEnabled);
+        Assert.True(Named<Button>(win, "AddLocationMenu")!.IsEnabled);
+
+        using (var s = w.As(Workspace.Admin))
+        {
+            s.AddUser("TEST-member", "TEST-member");
+            s.Grant("TEST-member", C, "viewer");
+        }
+        Assert.True(win.PamAddMember("FIRE", "TEST-member", "viewer"));
+        Assert.True(win.PamAddLocation("1.CM.02.301", "BASIC SCIENCE", "FIRE", "TEST-member"));
+        using (var s = w.As(Workspace.Admin))
+        {
+            Assert.Contains(s.PamMembers(C, "FIRE"), r => r["user"] == "TEST-member" && r["role"] == "viewer");
+            Assert.Contains(s.PamLocations(C), r => r["s_loc"] == "1.CM.02.301" && r["custodian"] == "TEST-member");
+        }
+        win.Close();
+
+        var viewer = Open(w, Workspace.Viewer, "workspace");
+        foreach (var name in new[] { "AddMemberMenu", "AddLocationMenu" })
+        {
+            Assert.False(Named<Button>(viewer, name)!.IsEnabled, name);
+            Assert.Equal(Loc.T("reason.role"), Reason(viewer, name));
+        }
+        Assert.False(viewer.PamAddMember("ENV", "TEST-member", "viewer"));
+        Assert.Contains("DENIED:pam.admin", viewer.Status);
+        viewer.Close();
+
+        // Membership scopes department queues: a user with the global viewer role but no member row sees no ENV exceptions.
+        using (var s = w.As(Workspace.Admin))
+        {
+            s.AddUser("TEST-outsider", "TEST-outsider");
+            s.Grant("TEST-outsider", C, "viewer");
+        }
+        var outsider = Open(w, "TEST-outsider", "exceptions");
+        Assert.Empty(outsider.PamRows);
+        outsider.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Asset_inspector_lists_documents_and_copies_evidence_into_the_workspace()
+    {
+        using var w = new Workspace();
+        PamSeed.Seed(w, session: false);
+        var win = Open(w, PamSeed.CustA, "register");
+        var row = win.PamRows.First(r => r["tag"] == "KU080158");
+        Select(win, row.Id);
+        Assert.True(Tree.Has(win, "Tab-documents"), win.Status);
+        win.PamInspectorTab("documents");
+        Shots.Settle();
+        Assert.True(Named<Button>(win, "AddDocument")!.IsEnabled);
+        var source = Path.Combine(w.Dir, "transfer-evidence.txt");
+        File.WriteAllText(source, "transfer evidence TEST");
+        Assert.True(await win.PamAttachDocument(row.Id, "TRANSFER", source));
+        win.PamInspectorTab("documents");
+        Shots.Settle();
+        var copied = Assert.Single(Directory.GetFiles(Path.Combine(w.Dir, "pam-documents")));
+        Assert.Equal(File.ReadAllText(source), File.ReadAllText(copied));
+        using (var s = w.As(Workspace.Admin))
+        {
+            var detail = s.PamAsset(C, row.Id);
+            var docs = detail.GetProperty("documents");
+            var doc = Assert.Single(docs.EnumerateArray());
+            Assert.Equal("TRANSFER", doc.GetProperty("kind").GetString());
+            Assert.Equal("pam-documents/" + Path.GetFileName(copied), doc.GetProperty("path").GetString());
+            Assert.Equal(64, doc.GetProperty("sha256").GetString()!.Length);
+        }
+        win.Close();
+
+        var viewer = Open(w, Workspace.Viewer, "register");
+        Select(viewer, row.Id);
+        viewer.PamInspectorTab("documents");
+        Shots.Settle();
+        Assert.False(Named<Button>(viewer, "AddDocument")!.IsEnabled);
+        Assert.Equal(Loc.T("reason.role"), Reason(viewer, "AddDocument"));
+        viewer.Close();
+    }
+
+    [AvaloniaFact]
+    public void Compact_density_toggle_uses_28px_rows_and_saves_the_preference()
+    {
+        using var w = new Workspace();
+        PamSeed.Seed(w, session: false);
+        var original = NativeErp.Ui.Workspace.CompactDensity();
+        var win = Open(w, PamSeed.PamAdmin, "register");
+        try
+        {
+            var row = win.GetVisualDescendants().OfType<Border>().First(b => b.Name?.StartsWith("PamRow-") == true);
+            var comfortable = row.Bounds.Height;
+            win.SetCompactDensity(true);
+            Shots.Settle();
+            Assert.True(win.CompactDensity);
+            Assert.True(NativeErp.Ui.Workspace.CompactDensity());
+            row = win.GetVisualDescendants().OfType<Border>().First(b => b.Name?.StartsWith("PamRow-") == true);
+            Assert.True(row.Bounds.Height < comfortable, $"compact {row.Bounds.Height} < comfortable {comfortable}");
+            Assert.True(row.Bounds.Height <= 29, row.Bounds.Height.ToString());
+        }
+        finally
+        {
+            win.SetCompactDensity(original);
+            win.Close();
+        }
     }
 
     [AvaloniaFact]

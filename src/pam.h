@@ -36,6 +36,9 @@ int pam_department_add(Store *s, const char *user, const char *company, const ch
                        const char *name_en, const char *name_ar);
 int pam_location_add(Store *s, const char *user, const char *company, const char *s_loc,
                      const char *m_loc, const char *department, const char *custodian);
+/* Department membership scopes queue reads. One user has one PAM role in one department. */
+int pam_member_add(Store *s, const char *user, const char *company, const char *department,
+                   const char *member, const char *role);
 
 /* One spreadsheet row. Values are stored as entered; data-quality rules raise flags and
    pending lookups. Returns the asset id, or 0 ("DUPLICATE_TAG:<file>:<row>", ...). */
@@ -89,6 +92,10 @@ int pam_disposal_decide(Store *s, const char *user, const char *company, int64_t
                         const char *note);
 int pam_disposal_remove(Store *s, const char *user, const char *company, int64_t id,
                         const char *oracle_ref);
+
+/* Evidence files stay in the workspace; the register stores only their metadata and digest. */
+int64_t pam_document_add(Store *s, const char *user, const char *company, int64_t asset,
+                         const char *kind, const char *path, const char *sha256);
 
 /* Recomputes every queue count; *drift receives the number of rows that differed. */
 int pam_summary_reconcile(Store *s, const char *user, const char *company, int64_t *drift);

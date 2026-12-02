@@ -139,14 +139,21 @@ int store_has_ext(sqlite3 *db) {
     return present;
 }
 
-int store_has_pam(sqlite3 *db) {
+static int has_table(sqlite3 *db, const char *name) {
     sqlite3_stmt *p = NULL;
-    const char *q = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='pam_asset'";
     int present = -1;
-    if (sqlite3_prepare_v2(db, q, -1, &p, NULL) == SQLITE_OK && sqlite3_step(p) == SQLITE_ROW)
+    if (sqlite3_prepare_v2(db,
+                           "SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?1", -1,
+                           &p, NULL) == SQLITE_OK &&
+        sqlite3_bind_text(p, 1, name, -1, SQLITE_STATIC) == SQLITE_OK &&
+        sqlite3_step(p) == SQLITE_ROW)
         present = sqlite3_column_int(p, 0);
     sqlite3_finalize(p);
     return present;
+}
+
+int store_has_pam(sqlite3 *db) {
+    return has_table(db, "pam_asset");
 }
 /* Requires the extension (users, roles). Role rows are product configuration. */
 static int install_pam(Store *s) {
@@ -154,6 +161,14 @@ static int install_pam(Store *s) {
         if (!exec(s, pam_schema_sql[i]))
             return 0;
     return exec(s, pam_roles_sql);
+}
+static int install_pam_incremental(Store *s) {
+    int member = has_table(s->db, "pam_member");
+    int document = has_table(s->db, "pam_document");
+    if (member < 0 || document < 0)
+        return error(s, sqlite3_errmsg(s->db));
+    return (member || (exec(s, pam_member_schema_sql) && exec(s, pam_member_backfill_sql))) &&
+           (document || exec(s, pam_document_schema_sql));
 }
 static int install_ext(Store *s) {
     for (size_t i = 0; ext_schema_sql[i]; ++i)
@@ -293,6 +308,8 @@ int store_prepare_schema(Store *s, const char *path, int create) {
             ok = error(s, sqlite3_errmsg(s->db));
         else if (ok && !pam)
             ok = install_pam(s) || error(s, "PAM_INSTALL_FAILED");
+        if (ok && pam)
+            ok = install_pam_incremental(s) || error(s, "PAM_UPGRADE_FAILED");
     }
     if (ok)
         ok = exec(s, "COMMIT");
