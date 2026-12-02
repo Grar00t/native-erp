@@ -282,14 +282,14 @@ int main(int argc, char **argv) {
     CHECK(scalar(&s, "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='pam_document'") == 1);
     store_close(&s);
 
-    /* Backup validation accepts a database from before the additive membership/document migration;
-       opening it still applies the migration. */
+    /* Backup validation rejects a database whose membership/document tables were dropped after
+       writes to them; accepting it would silently lose those records during recovery. */
     sqlite3 *raw = NULL;
     CHECK(sqlite3_open(path, &raw) == SQLITE_OK);
     CHECK(sqlite3_exec(raw, "DROP TABLE pam_member; DROP TABLE pam_document", 0, 0, 0) == SQLITE_OK);
     CHECK(sqlite3_close(raw) == SQLITE_OK);
     RecoveryCounts counts = {0};
-    CHECK(recovery_verify(path, &counts) == REC_OK);
+    CHECK(recovery_verify(path, &counts) == REC_FORMAT);
 
     /* A store written before PAM existed gains the module on open and still verifies. */
     snprintf(path, sizeof path, "%s/pre-pam.sqlite3", argc > 1 ? argv[1] : ".");
