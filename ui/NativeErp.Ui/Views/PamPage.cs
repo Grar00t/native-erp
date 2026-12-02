@@ -1144,7 +1144,7 @@ public sealed partial class MainWindow
                 var rule = r["rule"];
                 id = r.Long("asset");
                 s.Children.Add(Text(Loc.T("pam.rule." + rule), 14, "TextPrimary", name: "RuleHelp"));
-                var value = Box("FlagValue", Loc.T("pam.value." + rule));
+                var value = Box("FlagValue", rule == "SLOC_UNKNOWN" ? "" : Loc.T("pam.value." + rule));
                 if (rule == "UNTAGGED")
                 {
                     s.Children.Add(value);

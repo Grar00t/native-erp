@@ -8,6 +8,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using NativeErp.Ui;
 using Xunit;
@@ -98,6 +99,38 @@ public class ScreenTests(ITestOutputHelper log)
         Shots.Settle(); Shots.Settle();
     }
 
+    /// <summary>Rendered-pixel checks for the four navigation associations: neutral, sheet green,
+    /// PDF red and image blue. Every caller already covers EN/AR x light/dark.</summary>
+    private static void AssertNavAssociationPixels(Window win, WriteableBitmap frame, string evidence)
+    {
+        static bool Neutral(Pixels.Rgb p)
+        {
+            var high = Math.Max(p.R, Math.Max(p.G, p.B));
+            var low = Math.Min(p.R, Math.Min(p.G, p.B));
+            return high - low <= 48;
+        }
+        var cases = new (string Name, string Hue, Func<Pixels.Rgb, bool> Match)[]
+        {
+            ("NavHomeIcon", "neutral", p => Neutral(p)),
+            ("NavRecordsIcon", "sheet green", p => p.G > p.R + 20 && p.G > p.B + 15),
+            ("NavPdfIcon", "PDF red", p => p.R > p.G + 30 && p.R > p.B + 30),
+            ("NavImageIcon", "image blue", p => p.B > p.R + 25 && p.B > p.G + 15),
+        };
+        foreach (var (name, hue, match) in cases)
+        {
+            var icon = Tree.Named<Control>(win, name);
+            var b = Tree.Bounds(icon, win);
+            var rect = new PixelRect((int)Math.Floor(b.X) - 1, (int)Math.Floor(b.Y) - 1,
+                                     (int)Math.Ceiling(b.Width) + 2, (int)Math.Ceiling(b.Height) + 2);
+            var pixels = Pixels.Region(frame, rect);
+            Assert.NotEmpty(pixels);
+            var background = pixels.GroupBy(p => p).OrderByDescending(g => g.Count()).First().Key;
+            var ink = pixels.Where(p => Pixels.Ratio(p, background) > 1.25).ToArray();
+            var count = ink.Count(match);
+            Assert.True(count >= 2, $"{evidence} {name}: only {count} rendered {hue} pixels");
+        }
+    }
+
     [AvaloniaTheory]
     [MemberData(nameof(Screens))]
     public void Screen_renders_and_passes_pixel_and_layout_checks(string screen)
@@ -113,6 +146,7 @@ public class ScreenTests(ITestOutputHelper log)
             Shots.Save(win, name);
             var frame = Shots.Frame(win);
             width = win.Bounds.Width;
+            if (screen == "home-clerk") AssertNavAssociationPixels(win, frame, name);
 
             // Contrast from pixels: body text >= 4.5:1, large text (>= 18 px) >= 3:1.
             var failures = new List<string>();
