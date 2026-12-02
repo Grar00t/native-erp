@@ -353,21 +353,26 @@ static const char *queue_sql(const char *queue) {
          "((t.origin_custodian=?6 AND t.origin_state='PENDING') OR (t.dest_custodian=?6 AND "
          "t.dest_state='PENDING')) AND t.id>?3 AND (?5='' OR substr(t.tag,1,length(?5))=?5) "
          "AND EXISTS(SELECT 1 FROM pam_member pm WHERE pm.company=?1 AND pm.user=?6 AND "
-         "pm.department=t.department) ORDER BY t.id LIMIT ?4"},
+         "(pm.department=t.department OR EXISTS(SELECT 1 FROM pam_location dl WHERE "
+         "dl.company=t.company AND dl.s_loc=t.to_s_loc AND dl.department=pm.department))) ORDER BY t.id LIMIT ?4"},
         {"transfers",
          "SELECT t.id,t.tag,a.description,t.from_s_loc,t.to_s_loc,t.move_type,t.return_date,"
          "t.reason,t.requested_by,t.origin_custodian,t.origin_state,t.dest_custodian,t.dest_state,"
          "t.state,t.department FROM pam_transfer t JOIN pam_asset a ON a.id=t.asset WHERE "
          "t.company=?1 AND (?2='' OR t.department=?2) AND t.state IN('SUBMITTED','APPROVED') AND "
          "t.id>?3 AND (?5='' OR substr(t.tag,1,length(?5))=?5) AND EXISTS(SELECT 1 FROM "
-         "pam_member pm WHERE pm.company=?1 AND pm.user=?6 AND pm.department=t.department) "
+         "pam_member pm WHERE pm.company=?1 AND pm.user=?6 AND (pm.department=t.department OR "
+         "EXISTS(SELECT 1 FROM pam_location dl WHERE dl.company=t.company AND "
+         "dl.s_loc=t.to_s_loc AND dl.department=pm.department))) "
          "ORDER BY t.id LIMIT ?4"},
         {"ready", "SELECT t.id,t.tag,a.description,t.from_s_loc,t.to_s_loc,t.origin_custodian,"
                   "t.dest_custodian,t.state,t.department FROM pam_transfer t JOIN pam_asset a ON "
                   "a.id=t.asset WHERE t.company=?1 AND (?2='' OR t.department=?2) AND t.state "
                   "IN('APPROVED','FAILED') AND t.move_type='PERMANENT' AND t.id>?3 AND (?5='' OR "
                   "substr(t.tag,1,length(?5))=?5) AND EXISTS(SELECT 1 FROM pam_member pm WHERE "
-                  "pm.company=?1 AND pm.user=?6 AND pm.department=t.department) ORDER BY t.id "
+                  "pm.company=?1 AND pm.user=?6 AND (pm.department=t.department OR EXISTS(SELECT "
+                  "1 FROM pam_location dl WHERE dl.company=t.company AND dl.s_loc=t.to_s_loc AND "
+                  "dl.department=pm.department))) ORDER BY t.id "
                   "LIMIT ?4"},
         {"batches",
          "SELECT b.id,b.method,b.state,b.created_by,b.created_at,b.locked_at,(SELECT count(*) FROM "
