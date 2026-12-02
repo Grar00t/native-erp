@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -20,7 +22,7 @@ namespace NativeErp.Ui.Tests;
 public class ScreenTests(ITestOutputHelper log)
 {
     public static IEnumerable<object[]> Screens() =>
-        new[] { "shell-empty", "home-clerk", "records", "purchasing-viewer", "accounts", "pam-department", "pam-exceptions", "pam-session", "pdf-inspector", "image-processing" }
+        new[] { "shell-empty", "home-clerk", "records", "purchasing-viewer", "accounts", "pam-department", "pam-inspector-documents", "pam-exceptions", "pam-session", "pdf-inspector", "image-processing" }
             .Select(s => new object[] { s });
 
     /// <summary>The window to capture and how to close everything it opened.</summary>
@@ -46,10 +48,19 @@ public class ScreenTests(ITestOutputHelper log)
     {
         if (screen.StartsWith("pam-", StringComparison.Ordinal)) PamSeed.Seed(w, session: screen == "pam-exceptions");
         else if (screen != "shell-empty") w.SeedRecords();
+        if (screen == "pam-inspector-documents")
+        {
+            var evidence = Path.Combine(w.Dir, "evidence.txt");
+            File.WriteAllText(evidence, "evidence TEST");
+            using var seed = w.As(PamSeed.CustA);
+            var asset = seed.PamPage(Workspace.Company, "", "register", "KU080158", 0, 1).Rows.Single().Id;
+            var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(evidence))).ToLowerInvariant();
+            seed.PamDocumentAdd(Workspace.Company, asset, "TRANSFER", "pam-documents/evidence.txt", hash);
+        }
         var user = screen switch
         {
             "home-clerk" => Workspace.Clerk, "purchasing-viewer" => Workspace.Viewer,
-            "accounts" => Workspace.Approver, "pam-department" => Workspace.Admin, "pam-exceptions" => PamSeed.Inv1, "pam-session" => PamSeed.Inv1, _ => Workspace.Admin,
+            "accounts" => Workspace.Approver, "pam-department" => Workspace.Admin, "pam-inspector-documents" => PamSeed.CustA, "pam-exceptions" => PamSeed.Inv1, "pam-session" => PamSeed.Inv1, _ => Workspace.Admin,
         };
         var win = Shots.Open(w, lang, theme, user);
         switch (screen)
@@ -59,6 +70,11 @@ public class ScreenTests(ITestOutputHelper log)
             case "accounts": win.Navigate(Page.Accounts); break;
             case "pam-department":
                 win.Navigate(Page.Assets); win.PamSelectQueue("workspace"); PamWait(win);
+                break;
+            case "pam-inspector-documents":
+                win.Navigate(Page.Assets); win.PamSelectQueue("register"); PamWait(win);
+                _ = win.PamSelect(win.PamRows.First(r => r["tag"] == "KU080158").Id); PamWait(win);
+                win.PamInspectorTab("documents");
                 break;
             case "pam-exceptions":
                 win.Navigate(Page.Assets); win.PamSelectQueue("exceptions"); PamWait(win);

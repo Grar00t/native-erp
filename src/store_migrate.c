@@ -164,9 +164,11 @@ static int install_pam(Store *s) {
 }
 static int install_pam_incremental(Store *s) {
     int member = has_table(s->db, "pam_member");
-    if (member < 0)
+    int document = has_table(s->db, "pam_document");
+    if (member < 0 || document < 0)
         return error(s, sqlite3_errmsg(s->db));
-    return member || exec(s, pam_member_schema_sql);
+    return (member || exec(s, pam_member_schema_sql)) &&
+           (document || exec(s, pam_document_schema_sql));
 }
 static int install_ext(Store *s) {
     for (size_t i = 0; ext_schema_sql[i]; ++i)

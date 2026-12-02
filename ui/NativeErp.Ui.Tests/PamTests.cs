@@ -1,5 +1,7 @@
 using System;
+using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Styling;
@@ -153,6 +155,45 @@ public class PamTests(ITestOutputHelper log)
         var outsider = Open(w, "TEST-outsider", "exceptions");
         Assert.Empty(outsider.PamRows);
         outsider.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Asset_inspector_lists_documents_and_copies_evidence_into_the_workspace()
+    {
+        using var w = new Workspace();
+        PamSeed.Seed(w, session: false);
+        var win = Open(w, PamSeed.CustA, "register");
+        var row = win.PamRows.First(r => r["tag"] == "KU080158");
+        Select(win, row.Id);
+        Assert.True(Tree.Has(win, "Tab-documents"), win.Status);
+        win.PamInspectorTab("documents");
+        Shots.Settle();
+        Assert.True(Named<Button>(win, "AddDocument")!.IsEnabled);
+        var source = Path.Combine(w.Dir, "transfer-evidence.txt");
+        File.WriteAllText(source, "transfer evidence TEST");
+        Assert.True(await win.PamAttachDocument(row.Id, "TRANSFER", source));
+        win.PamInspectorTab("documents");
+        Shots.Settle();
+        var copied = Assert.Single(Directory.GetFiles(Path.Combine(w.Dir, "pam-documents")));
+        Assert.Equal(File.ReadAllText(source), File.ReadAllText(copied));
+        using (var s = w.As(Workspace.Admin))
+        {
+            var detail = s.PamAsset(C, row.Id);
+            var docs = detail.GetProperty("documents");
+            var doc = Assert.Single(docs.EnumerateArray());
+            Assert.Equal("TRANSFER", doc.GetProperty("kind").GetString());
+            Assert.Equal("pam-documents/" + Path.GetFileName(copied), doc.GetProperty("path").GetString());
+            Assert.Equal(64, doc.GetProperty("sha256").GetString()!.Length);
+        }
+        win.Close();
+
+        var viewer = Open(w, Workspace.Viewer, "register");
+        Select(viewer, row.Id);
+        viewer.PamInspectorTab("documents");
+        Shots.Settle();
+        Assert.False(Named<Button>(viewer, "AddDocument")!.IsEnabled);
+        Assert.Equal(Loc.T("reason.role"), Reason(viewer, "AddDocument"));
+        viewer.Close();
     }
 
     [AvaloniaFact]

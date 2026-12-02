@@ -93,6 +93,10 @@ int pam_disposal_decide(Store *s, const char *user, const char *company, int64_t
 int pam_disposal_remove(Store *s, const char *user, const char *company, int64_t id,
                         const char *oracle_ref);
 
+/* Evidence files stay in the workspace; the register stores only their metadata and digest. */
+int64_t pam_document_add(Store *s, const char *user, const char *company, int64_t asset,
+                         const char *kind, const char *path, const char *sha256);
+
 /* Recomputes every queue count; *drift receives the number of rows that differed. */
 int pam_summary_reconcile(Store *s, const char *user, const char *company, int64_t *drift);
 

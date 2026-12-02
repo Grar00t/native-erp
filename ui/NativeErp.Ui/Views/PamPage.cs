@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Avalonia;
@@ -12,9 +14,11 @@ using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using NativeErp.Ui.Core;
 using static NativeErp.Ui.Views.Ui;
+using ShapePath = Avalonia.Controls.Shapes.Path;
 
 namespace NativeErp.Ui;
 
@@ -229,6 +233,39 @@ public sealed partial class MainWindow
     public bool PamRequestDisposal(string tag, string reason) => PamWrite(s => s.PamDisposalRequest(_company, tag, reason));
     public bool PamDecideDisposal(long id, bool approve, string note) => PamWrite(s => s.PamDisposalDecide(_company, id, approve, note));
     public bool PamRemove(long id, string oracleRef) => PamWrite(s => s.PamDisposalRemove(_company, id, oracleRef));
+
+    /// <summary>Copies evidence into the workspace and records only its relative path and digest.</summary>
+    public async Task<bool> PamAttachDocument(long asset, string kind, string sourcePath)
+    {
+        if (_store == null || !File.Exists(sourcePath)) return false;
+        var store = _store; var company = _company; var root = Path.GetDirectoryName(Path.GetFullPath(_path))!;
+        try
+        {
+            await Task.Run(() =>
+            {
+                var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(sourcePath))).ToLowerInvariant();
+                var name = Path.GetFileName(sourcePath);
+                foreach (var c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
+                var file = $"{asset}-{hash[..16]}-{name}";
+                Directory.CreateDirectory(Path.Combine(root, "pam-documents"));
+                File.Copy(sourcePath, Path.Combine(root, "pam-documents", file), true);
+                store.PamDocumentAdd(company, asset, kind, "pam-documents/" + file, hash);
+            });
+        }
+        catch (Exception e) { _status = e.Message; Rebuild(); return false; }
+        _status = "";
+        var selected = _pamSelected;
+        if (selected != null) await PamSelect(selected.Value); else Rebuild();
+        return true;
+    }
+
+    private async Task PamPickDocument(long asset, ComboBox kind)
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { AllowMultiple = false, Title = Loc.T("pam.document.add") });
+        var source = files.FirstOrDefault()?.TryGetLocalPath();
+        if (source != null) await PamAttachDocument(asset, kind.SelectedItem as string ?? "TRANSFER", source);
+    }
+
     public bool PamOpenSession(string sLoc)
     {
         if (_store == null) return false;
@@ -634,6 +671,7 @@ public sealed partial class MainWindow
         var t = Text(text, size, brush, weight);
         t.FlowDirection = FlowDirection.LeftToRight;
         t.TextAlignment = Loc.Current == Lang.Ar ? TextAlignment.Right : TextAlignment.Left;
+        t.FontFamily = (FontFamily)Application.Current!.FindResource("MonoFont")!;
         return t;
     }
     private static Control Pair(string label, string value, bool ltr = false, string? name = null)
@@ -641,6 +679,39 @@ public sealed partial class MainWindow
         var v = ltr ? LtrText(value.Length == 0 ? "—" : value) : Text(value.Length == 0 ? "—" : value);
         if (name != null) v.Name = name;
         return Stack(Sp(1), Text(label, 11, "TextSecondary", FontWeight.SemiBold), v);
+    }
+
+    private static Control Glyph(string name, string brush = "TextSecondary", double size = 12)
+    {
+        var data = name switch
+        {
+            "details" => "M3 1 H10 L14 5 V15 H3 Z M5 7 H12 V8 H5 Z M5 10 H12 V11 H5 Z",
+            "custody" => "M8 1 A7 7 0 1 0 8 15 A7 7 0 1 0 8 1 M7 3 H9 V8 L12 10 L11 12 L7 9 Z",
+            "transfers" => "M2 5 H9 L7 3 L8 1 L13 6 L8 11 L7 9 L9 7 H2 Z M14 11 H7 L9 13 L8 15 L3 10 L8 5 L9 7 L7 9 H14 Z",
+            "activity" => "M1 9 H4 L6 3 L9 13 L11 9 H15 V11 H10 L9 15 L6 6 L5 11 H1 Z",
+            "documents" => "M1 4 H6 L8 6 H15 V14 H1 Z M2 2 H5 L6 3 H2 Z",
+            "success" => "M8 1 A7 7 0 1 0 8 15 A7 7 0 1 0 8 1 M4 8 L7 11 L12 5 L11 4 L7 8 L5 7 Z",
+            "warning" => "M8 1 L15 15 H1 Z M7 6 H9 V10 H7 Z M7 11 H9 V13 H7 Z",
+            "danger" => "M5 1 H11 L15 5 V11 L11 15 H5 L1 11 V5 Z M5 5 L11 11 L10 12 L4 6 Z M11 5 L5 11 L6 12 L12 6 Z",
+            _ => "M8 1 A7 7 0 1 0 8 15 A7 7 0 1 0 8 1 M7 4 H9 V6 H7 Z M7 7 H9 V12 H7 Z",
+        };
+        return new ShapePath { Data = StreamGeometry.Parse(data), Width = size, Height = size, Stretch = Stretch.Uniform }
+            .Brush(Avalonia.Controls.Shapes.Shape.FillProperty, brush);
+    }
+
+    private Control StatusChip(string status)
+    {
+        var (icon, brush) = status switch
+        {
+            "active" => ("success", "Success"),
+            "transfer" => ("transfers", "Info"),
+            "quality" => ("warning", "Warning"),
+            "disposal" => ("warning", "Warning"),
+            _ => ("danger", "Danger"),
+        };
+        var content = Row(Sp(1), Glyph(icon, brush, 12), Text(Loc.T("pam.status." + status), 11, brush, FontWeight.SemiBold));
+        return new Border { Child = content, Padding = new Thickness(Sp(2), Sp(1)), CornerRadius = new CornerRadius(2), BorderThickness = new Thickness(1) }
+            .Brush(Border.BackgroundProperty, "Surface").Brush(Border.BorderBrushProperty, brush);
     }
 
     private Control PamInspector()
@@ -660,13 +731,18 @@ public sealed partial class MainWindow
         {
             var a = assets[0];
             string F(string n) => a.TryGetProperty(n, out var v) && v.ValueKind != JsonValueKind.Null ? (v.ValueKind == JsonValueKind.String ? v.GetString()! : v.GetRawText()) : "";
-            s.Children.Add(LtrText(F("tag").Length > 0 ? F("tag") : F("tag_raw"), 18, "TextPrimary", FontWeight.SemiBold));
+            var tagText = F("tag").Length > 0 ? F("tag") : F("tag_raw");
+            var status = F("retired_ref").Length > 0 ? "removed" : F("open_disposal") == "1" ? "disposal" :
+                F("open_transfer") == "1" ? "transfer" : F("open_flags") != "0" && F("open_flags").Length > 0 ? "quality" : "active";
+            s.Children.Add(Row(Sp(2), LtrText(tagText, 18, "TextPrimary", FontWeight.SemiBold), StatusChip(status)));
             s.Children.Add(Text(F("description"), 14, "TextSecondary"));
-            var tabs = Row(Sp(1));
-            tabs.Name = "InspectorTabs";
-            foreach (var tab in new[] { "details", "custody", "transfers", "activity" })
+            var tabs = new WrapPanel { Name = "InspectorTabs" };
+            foreach (var tab in new[] { "details", "custody", "transfers", "activity", "documents" })
             {
-                var chip = Button(Loc.T("pam.tab." + tab), "chip", "Tab-" + tab);
+                var content = Row(Sp(1), Glyph(tab), Text(Loc.T("pam.tab." + tab), 11, "TextSecondary"));
+                var chip = new Button { Name = "Tab-" + tab, Content = content };
+                chip.Classes.Add("chip");
+                chip.Margin = new Thickness(0, 0, Sp(1), Sp(1));
                 if (tab == _pamInspectorTab) chip.Classes.Add("active");
                 chip.Click += (_, _) => PamInspectorTab(tab);
                 tabs.Children.Add(chip);
@@ -677,6 +753,7 @@ public sealed partial class MainWindow
                 case "custody": s.Children.Add(PamHistory(d, "custody", r => $"{r("from_s_loc")} → {r("to_s_loc")}", r => $"{r("oracle_ref")} · {r("recorded_at")}", "pam.none.custody")); break;
                 case "transfers": s.Children.Add(PamHistory(d, "transfers", r => $"{r("from_s_loc")} → {r("to_s_loc")}", r => $"{Loc.T("pam.v." + r("state"))} · {Loc.T("pam.v." + r("move_type"))} · {r("requested_by")}", "pam.none.transfers")); break;
                 case "activity": s.Children.Add(PamHistory(d, "activity", r => r("action"), r => r("stamp"), "pam.none.activity")); break;
+                case "documents": s.Children.Add(PamDocuments(d, a)); break;
                 default:
                     // Register fields in spreadsheet order; reviewed values beside the as-entered ones.
                     s.Children.Add(Pair("TAG", F("tag").Length > 0 ? F("tag") : F("tag_raw"), true));
@@ -714,6 +791,37 @@ public sealed partial class MainWindow
             {
                 Child = Stack(Sp(1), LtrText(title(R), 14, "TextPrimary", FontWeight.SemiBold), LtrText(sub(R), 11, "TextSecondary")),
                 Padding = new Thickness(0, Sp(2)), BorderThickness = new Thickness(0, 1, 0, 0),
+            }.Brush(Border.BorderBrushProperty, "Border"));
+        }
+        return s;
+    }
+
+    private Control PamDocuments(JsonElement detail, JsonElement asset)
+    {
+        var s = Stack(Sp(2));
+        s.Name = "DocumentsTab";
+        var assetId = asset.TryGetProperty("id", out var idValue) && idValue.ValueKind == JsonValueKind.Number ? idValue.GetInt64() : 0;
+        var kind = new ComboBox { Name = "DocumentKind", ItemsSource = new[] { "TRANSFER", "DISPOSAL" }, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch, FlowDirection = FlowDirection.LeftToRight };
+        var add = Button(Loc.T("pam.document.add"), "secondary", "AddDocument");
+        add.HorizontalAlignment = HorizontalAlignment.Stretch;
+        add.Click += async (_, _) => await PamPickDocument(assetId, kind);
+        s.Children.Add(Stack(Sp(1), Text(Loc.T("pam.document.kind"), 11, "TextSecondary", FontWeight.SemiBold), kind, Gate(add, Can("pam.request"), "reason.role")));
+        if (!detail.TryGetProperty("documents", out var docs) || docs.GetArrayLength() == 0)
+        {
+            s.Children.Add(Text(Loc.T("pam.none.documents"), 14, "TextSecondary"));
+            return s;
+        }
+        foreach (var e in docs.EnumerateArray())
+        {
+            string R(string n) => e.TryGetProperty(n, out var v) && v.ValueKind != JsonValueKind.Null ? (v.ValueKind == JsonValueKind.String ? v.GetString()! : v.GetRawText()) : "";
+            var body = Stack(Sp(2),
+                Row(Sp(1), Glyph("documents"), Text(Loc.T("pam.document.kind." + R("kind")), 14, "TextPrimary", FontWeight.SemiBold)),
+                Pair(Loc.T("pam.document.path"), R("path"), true, "DocumentPath"),
+                Pair(Loc.T("pam.document.digest"), R("sha256"), true),
+                Pair(Loc.T("pam.document.added"), R("added_by") + " · " + Stamp(R("added_at")), true));
+            s.Children.Add(new Border
+            {
+                Child = body, Padding = new Thickness(0, Sp(2)), BorderThickness = new Thickness(0, 1, 0, 0),
             }.Brush(Border.BorderBrushProperty, "Border"));
         }
         return s;

@@ -1072,6 +1072,43 @@ int pam_disposal_remove(Store *s, const char *user, const char *company, int64_t
     return done(s, ok);
 }
 
+/* ---- documents ---------------------------------------------------------------------------- */
+static int sha256_hex(const char *v) {
+    if (!v || strlen(v) != 64)
+        return 0;
+    for (const char *p = v; *p; ++p)
+        if (!isxdigit((unsigned char)*p))
+            return 0;
+    return 1;
+}
+
+int64_t pam_document_add(Store *s, const char *user, const char *company, int64_t asset,
+                         const char *kind, const char *path, const char *sha256) {
+    if (!access_require(s, user, company, "pam", "request", path))
+        return 0;
+    if ((!filled(kind) || (strcmp(kind, "TRANSFER") && strcmp(kind, "DISPOSAL"))) ||
+        !filled(path) || !sha256_hex(sha256) || asset <= 0)
+        return fail(s, "INVALID_DOCUMENT"), 0;
+    if (!store_begin(s))
+        return 0;
+    int64_t found = q1(s, "SELECT count(*) FROM pam_asset WHERE id=?1 AND company=?2", "it",
+                       asset, company);
+    int ok = found == 1 || (found == 0 && fail(s, "UNKNOWN_ASSET"));
+    ok = ok && qx(s,
+                  "INSERT INTO pam_document(asset,kind,path,sha256,added_by,added_at) "
+                  "VALUES(?1,?2,?3,?4,?5," NOW ")",
+                  "itttt", asset, kind, path, sha256, user);
+    int64_t id = ok ? sqlite3_last_insert_rowid(s->db) : 0;
+    if (ok) {
+        char ref[40];
+        snprintf(ref, sizeof ref, "ASSET-%lld", (long long)asset);
+        char *d = sqlite3_mprintf("kind=%q;path=%q;sha256=%q", kind, path, sha256);
+        ok = d && event(s, company, ref, "PAM_DOCUMENT", user, d);
+        sqlite3_free(d);
+    }
+    return done(s, ok) ? id : 0;
+}
+
 /* ---- summaries ---------------------------------------------------------------------------- */
 static const char reconcile_sql[] =
     "CREATE TEMP TABLE IF NOT EXISTS pam_expected(department TEXT,queue TEXT,n INTEGER,"

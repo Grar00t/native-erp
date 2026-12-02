@@ -120,7 +120,12 @@ static const char *const pam_schema_sql[] = {
     "CREATE TABLE pam_custody(asset INTEGER NOT NULL REFERENCES pam_asset(id),"
     "transfer INTEGER NOT NULL REFERENCES pam_transfer(id),from_s_loc TEXT NOT NULL,"
     "to_s_loc TEXT NOT NULL,oracle_ref TEXT NOT NULL,recorded_at TEXT NOT NULL,"
-    "PRIMARY KEY(asset,transfer)) WITHOUT ROWID;",
+    "PRIMARY KEY(asset,transfer)) WITHOUT ROWID;"
+    "CREATE TABLE pam_document(asset INTEGER NOT NULL REFERENCES pam_asset(id),kind TEXT NOT NULL "
+    "CHECK(kind IN('TRANSFER','DISPOSAL')),path TEXT NOT NULL CHECK(length(path)>0),"
+    "sha256 TEXT NOT NULL CHECK(length(sha256)=64),added_by TEXT NOT NULL REFERENCES users(name),"
+    "added_at TEXT NOT NULL);"
+    "CREATE INDEX pam_document_asset ON pam_document(asset);",
 
     "CREATE TABLE pam_disposal(id INTEGER PRIMARY KEY,company TEXT NOT NULL,"
     "department TEXT NOT NULL,asset INTEGER NOT NULL REFERENCES pam_asset(id),"
@@ -188,6 +193,12 @@ static const char pam_member_schema_sql[] =
     "'inventory','pam_admin','approver','viewer')),PRIMARY KEY(company,department,user),"
     "FOREIGN KEY(company,department) REFERENCES pam_department(company,code)) WITHOUT ROWID;"
     "CREATE INDEX IF NOT EXISTS pam_member_user ON pam_member(company,user,department);";
+static const char pam_document_schema_sql[] =
+    "CREATE TABLE IF NOT EXISTS pam_document(asset INTEGER NOT NULL REFERENCES pam_asset(id),"
+    "kind TEXT NOT NULL CHECK(kind IN('TRANSFER','DISPOSAL')),path TEXT NOT NULL "
+    "CHECK(length(path)>0),sha256 TEXT NOT NULL CHECK(length(sha256)=64),added_by TEXT NOT NULL "
+    "REFERENCES users(name),added_at TEXT NOT NULL);"
+    "CREATE INDEX IF NOT EXISTS pam_document_asset ON pam_document(asset);";
 
 /* Roles and permissions for the PAM module, added to the product role table. */
 static const char pam_roles_sql[] =

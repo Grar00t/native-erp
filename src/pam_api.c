@@ -233,6 +233,14 @@ ERP_API int erp_pam_disposal_remove(Store *s, const char *user, const char *comp
                                     const char *oracle_ref) {
     return pam_disposal_remove(s, user, company, id, oracle_ref);
 }
+ERP_API int erp_pam_document_add(Store *s, const char *user, const char *company, int64_t asset,
+                                 const char *kind, const char *path, const char *sha256,
+                                 int64_t *document) {
+    int64_t id = pam_document_add(s, user, company, asset, kind, path, sha256);
+    if (document)
+        *document = id;
+    return id > 0;
+}
 ERP_API int erp_pam_reconcile(Store *s, const char *user, const char *company, int64_t *drift) {
     return pam_summary_reconcile(s, user, company, drift);
 }
@@ -409,14 +417,19 @@ ERP_API char *erp_pam_asset(Store *s, const char *user, const char *company, int
          "(SELECT canonical FROM pam_lookup WHERE company=a.company AND kind='MLOC' AND "
          "raw=a.m_loc_raw AND state='APPROVED') m_loc_reviewed,a.s_loc_raw,a.s_loc,"
          "a.date_received_raw,a.date_received,a.date_raw,a.date,a.cat,a.month,a.remarks,"
-         "a.department,a.source_file,a.source_row,a.retired_ref FROM pam_asset a WHERE a.id=?1 AND "
-         "a.company=?2"},
+         "a.department,a.source_file,a.source_row,a.retired_ref,EXISTS(SELECT 1 FROM pam_transfer "
+         "t WHERE t.asset=a.id AND t.state IN('SUBMITTED','APPROVED','IN_BATCH')) open_transfer,"
+         "EXISTS(SELECT 1 FROM pam_disposal d WHERE d.asset=a.id AND d.state IN('SUBMITTED',"
+         "'APPROVED')) open_disposal,(SELECT count(*) FROM pam_flag f WHERE f.asset=a.id AND "
+         "f.state='OPEN') open_flags FROM pam_asset a WHERE a.id=?1 AND a.company=?2"},
         {"flags", "SELECT asset,rule,detail,state,decision,resolved_by,resolved_at FROM pam_flag "
                   "WHERE asset=?1 AND company=?2 ORDER BY rule"},
         {"custody", "SELECT transfer,from_s_loc,to_s_loc,oracle_ref,recorded_at FROM pam_custody c "
                     "WHERE asset=?1 AND ?2=?2 ORDER BY recorded_at"},
         {"transfers", "SELECT id,from_s_loc,to_s_loc,move_type,state,requested_by,requested_at "
                       "FROM pam_transfer WHERE asset=?1 AND company=?2 ORDER BY id"},
+        {"documents", "SELECT rowid id,kind,path,sha256,added_by,added_at FROM pam_document WHERE "
+                      "asset=?1 AND ?2=?2 ORDER BY rowid"},
         {"activity",
          "SELECT e.id,e.stamp,e.action,e.data FROM event e JOIN pam_asset a ON a.id=?1 AND "
          "a.company=?2 WHERE e.company=?2 AND (e.ref=a.tag OR e.ref='ASSET-'||a.id OR e.ref IN("

@@ -32,6 +32,7 @@ internal static partial class Native
     [LibraryImport(Lib, StringMarshalling = U)] internal static partial int erp_pam_disposal_request(IntPtr s, string user, string company, string tag, string reason, out long id);
     [LibraryImport(Lib, StringMarshalling = U)] internal static partial int erp_pam_disposal_decide(IntPtr s, string user, string company, long id, int approve, string note);
     [LibraryImport(Lib, StringMarshalling = U)] internal static partial int erp_pam_disposal_remove(IntPtr s, string user, string company, long id, string oracleRef);
+    [LibraryImport(Lib, StringMarshalling = U)] internal static partial int erp_pam_document_add(IntPtr s, string user, string company, long asset, string kind, string path, string sha256, out long document);
     [LibraryImport(Lib, StringMarshalling = U)] internal static partial int erp_pam_reconcile(IntPtr s, string user, string company, out long drift);
     [LibraryImport(Lib, StringMarshalling = U)] internal static partial IntPtr erp_pam_departments(IntPtr s, string user, string company);
     [LibraryImport(Lib, StringMarshalling = U)] internal static partial IntPtr erp_pam_locations(IntPtr s, string user, string company);
@@ -142,6 +143,8 @@ public sealed partial class ErpStore
         => Check(h => Native.erp_pam_disposal_decide(h, User, company, id, approve ? 1 : 0, note));
     public void PamDisposalRemove(string company, long id, string oracleRef)
         => Check(h => Native.erp_pam_disposal_remove(h, User, company, id, oracleRef));
+    public long PamDocumentAdd(string company, long asset, string kind, string path, string sha256)
+        => CheckId(h => (Native.erp_pam_document_add(h, User, company, asset, kind, path, sha256, out var d), d));
     public long PamReconcile(string company) => CheckId(h => (Native.erp_pam_reconcile(h, User, company, out var d), d));
 
     public IReadOnlyList<PamDepartment> PamDepartments(string company)

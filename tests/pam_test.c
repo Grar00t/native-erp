@@ -240,6 +240,16 @@ int main(int argc, char **argv) {
     CHECK(text_is(&s, "SELECT s_loc FROM pam_asset WHERE tag='KU080158'", "1.CB.GR.304"));
     CHECK(scalar(&s, "SELECT count(*) FROM pam_custody") == 1);
 
+    /* Transfer/disposal evidence: metadata and digest only; the file itself stays in the workspace. */
+    const char *digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    CHECK(!pam_document_add(&s, "view", "TEST", a1, "TRANSFER", "pam-documents/test.txt", digest) &&
+          ERR("DENIED:pam.request"));
+    CHECK(!pam_document_add(&s, "custa", "TEST", a1, "TRANSFER", "pam-documents/test.txt", "bad") &&
+          ERR("INVALID_DOCUMENT"));
+    int64_t doc = pam_document_add(&s, "custa", "TEST", a1, "TRANSFER", "pam-documents/test.txt", digest);
+    CHECK(doc > 0);
+    CHECK(scalar(&s, "SELECT count(*) FROM pam_document WHERE asset=1 AND kind='TRANSFER'") == 1);
+
     /* Disposal: requester cannot approve; removal needs the Oracle reference. */
     int64_t d = pam_disposal_request(&s, "custa", "TEST", "KU080159", "Broken screen");
     CHECK(d > 0);
