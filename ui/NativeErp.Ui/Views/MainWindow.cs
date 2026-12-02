@@ -214,6 +214,22 @@ public sealed partial class MainWindow : Window
         Content = root;
     }
 
+    private static Button NavButton(string text, string name, string icon, string brush)
+    {
+        var glyph = Icon(icon, brush);
+        glyph.Name = name + "Icon";
+        glyph.HorizontalAlignment = HorizontalAlignment.Center;
+        glyph.VerticalAlignment = VerticalAlignment.Center;
+        var label = new TextBlock { Text = text, FontSize = 14, VerticalAlignment = VerticalAlignment.Center };
+        var content = new Grid { ColumnDefinitions = new ColumnDefinitions("24,*") };
+        content.Children.Add(glyph);
+        Grid.SetColumn(label, 1);
+        content.Children.Add(label);
+        var button = new Button { Content = content, Name = name };
+        button.Classes.Add("nav");
+        return button;
+    }
+
     private Control BuildNav()
     {
         var items = new StackPanel { Spacing = Sp(1), Margin = new Thickness(Sp(3), Sp(4)) };
@@ -226,12 +242,14 @@ public sealed partial class MainWindow : Window
         var brand = Row(Sp(2), mark, name);
         brand.Margin = new Thickness(Sp(2), 0, 0, Sp(6));
         items.Children.Add(brand);
-        foreach (var (page, key, perm) in new[] { (Page.Home, "nav.home", "purchasing.view"), (Page.Records, "nav.records", "records.view"),
-                                                  (Page.Purchasing, "nav.purchasing", "purchasing.view"), (Page.Accounts, "nav.accounts", "accounts.view"),
-                                                  (Page.Assets, "nav.assets", "pam.view") })
+        foreach (var (page, key, perm, icon, brush) in new[] { (Page.Home, "nav.home", "purchasing.view", "home", "ChromeMuted"),
+                                                  (Page.Records, "nav.records", "records.view", "sheet", "Success"),
+                                                  (Page.Purchasing, "nav.purchasing", "purchasing.view", "purchasing", "ChromeMuted"),
+                                                  (Page.Accounts, "nav.accounts", "accounts.view", "accounts", "ChromeMuted"),
+                                                  (Page.Assets, "nav.assets", "pam.view", "assets", "ChromeMuted") })
         {
             if (!Can(perm) && _company.Length > 0) continue; // hidden: no role grants the module
-            var b = Button(Loc.T(key), "nav", "Nav" + page);
+            var b = NavButton(Loc.T(key), "Nav" + page, icon, brush);
             if (page == _page) b.Classes.Add("active");
             b.Click += (_, _) => Navigate(page);
             items.Children.Add(b);
@@ -239,9 +257,9 @@ public sealed partial class MainWindow : Window
         var tools = Text(Loc.T("nav.tools"), 11, "ChromeMuted", FontWeight.SemiBold);
         tools.Margin = new Thickness(Sp(3), Sp(6), 0, Sp(1));
         items.Children.Add(tools);
-        var pdf = Button(Loc.T("tools.pdf"), "nav", "NavPdf");
+        var pdf = NavButton(Loc.T("tools.pdf"), "NavPdf", "pdf", "Danger");
         pdf.Click += async (_, _) => { var f = await Pick(); if (f != null) OpenPdf(f); };
-        var image = Button(Loc.T("tools.image"), "nav", "NavImage");
+        var image = NavButton(Loc.T("tools.image"), "NavImage", "image", "ChromeMuted");
         image.Click += async (_, _) => { var f = await Pick(); if (f != null) OpenImage(f); };
         items.Children.Add(pdf);
         items.Children.Add(image);

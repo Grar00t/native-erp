@@ -25,6 +25,27 @@ internal static class Ui
         return t.Brush(TextBlock.ForegroundProperty, brush);
     }
 
+    /// <summary>Simple stroke icons used in navigation. Geometry is vector-only; colour comes from theme tokens.</summary>
+    public static Control Icon(string name, string brush = "ChromeMuted", double size = 16)
+    {
+        var data = name switch
+        {
+            "home" => "M2 8 L8 2 L14 8 M4 7 V14 H12 V7",
+            "sheet" => "M2 2 H14 V14 H2 Z M2 6 H14 M2 10 H14 M6 2 V14 M10 2 V14",
+            "purchasing" => "M2 3 H4 L6 11 H13 L15 5 H5 M6 14 A1 1 0 1 0 6.1 14 M12 14 A1 1 0 1 0 12.1 14",
+            "accounts" => "M4 1 H12 V15 H4 Z M6 4 H10 M6 7 H10 M6 10 H8 M10 10 H10.1",
+            "assets" => "M2 2 H8 L14 8 L8 14 L2 8 Z M5 5 H5.1",
+            "pdf" => "M3 1 H10 L14 5 V15 H3 Z M10 1 V5 H14 M5 10 H12 M5 13 H10",
+            "image" => "M2 3 H14 V13 H2 Z M4 11 L7 8 L9 10 L11 7 L14 11 M5 5 A1 1 0 1 0 5.1 5",
+            _ => "M8 2 A6 6 0 1 0 8 14 A6 6 0 1 0 8 2",
+        };
+        return new Avalonia.Controls.Shapes.Path
+        {
+            Data = StreamGeometry.Parse(data), Width = size, Height = size, Stretch = Stretch.Uniform,
+            StrokeThickness = 1.4,
+        }.Brush(Avalonia.Controls.Shapes.Shape.StrokeProperty, brush);
+    }
+
     public static Border Card(Control child, string? name = null, double padding = 16)
     {
         var b = new Border

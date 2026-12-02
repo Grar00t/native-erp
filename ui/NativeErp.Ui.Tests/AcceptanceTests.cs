@@ -4,6 +4,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Styling;
+using Avalonia.Media;
 using NativeErp.Ui;
 using NativeErp.Ui.Core;
 using Xunit;
@@ -36,8 +37,33 @@ public class AcceptanceTests
         Click(win, "LangToggle");
         Assert.Equal(Avalonia.Media.FlowDirection.LeftToRight, win.FlowDirection);
         Assert.Equal("Create company", Tree.Named<Button>(win, "CreateCompany").Content);
-        Assert.Equal("Home", Tree.Named<Button>(win, "NavHome").Content);
+        Assert.Contains(Tree.VisibleText(win), t => t.Text == "Home");
         win.Close();
+    }
+
+    [AvaloniaFact]
+    public void Navigation_icons_align_and_use_file_type_accents()
+    {
+        using var w = new Workspace();
+        w.SeedCompany();
+        string[] names = { "NavHome", "NavRecords", "NavPurchasing", "NavAccounts", "NavAssets", "NavPdf", "NavImage" };
+
+        var english = Shots.Open(w, Lang.En, ThemeVariant.Light);
+        foreach (var name in names) Assert.True(Tree.Has(english, name + "Icon"), name);
+        var lefts = names.Select(name => Tree.Bounds(Tree.Named<Control>(english, name + "Icon"), english).X).ToArray();
+        Assert.All(lefts, x => Assert.Equal(lefts[0], x, 1));
+        var pdf = Tree.Named<Avalonia.Controls.Shapes.Path>(english, "NavPdfIcon");
+        var sheet = Tree.Named<Avalonia.Controls.Shapes.Path>(english, "NavRecordsIcon");
+        var danger = ((ISolidColorBrush)pdf.Stroke!).Color;
+        var success = ((ISolidColorBrush)sheet.Stroke!).Color;
+        Assert.True(danger.R > danger.G && danger.R > danger.B, "PDF icon uses the red Danger token");
+        Assert.True(success.G > success.R && success.G > success.B, "sheet icon uses the green Success token");
+        english.Close();
+
+        var arabic = Shots.Open(w, Lang.Ar, ThemeVariant.Light);
+        var rights = names.Select(name => Tree.Bounds(Tree.Named<Control>(arabic, name + "Icon"), arabic).Right).ToArray();
+        Assert.All(rights, x => Assert.Equal(rights[0], x, 1));
+        arabic.Close();
     }
 
     [AvaloniaFact]
