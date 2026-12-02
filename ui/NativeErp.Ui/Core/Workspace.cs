@@ -23,4 +23,9 @@ public static class Workspace
         File.ReadAllText(Path.Combine(Directory(), "language.txt")).Trim() == "en" ? Lang.En : Lang.Ar;
     public static void SaveLanguage(Lang lang) =>
         File.WriteAllText(Path.Combine(Directory(), "language.txt"), lang == Lang.En ? "en" : "ar");
+    public static bool CompactDensity() =>
+        File.Exists(Path.Combine(Directory(), "density.txt")) &&
+        File.ReadAllText(Path.Combine(Directory(), "density.txt")).Trim() == "compact";
+    public static void SaveCompactDensity(bool compact) =>
+        File.WriteAllText(Path.Combine(Directory(), "density.txt"), compact ? "compact" : "comfortable");
 }

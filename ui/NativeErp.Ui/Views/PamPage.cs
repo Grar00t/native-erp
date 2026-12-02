@@ -247,8 +247,8 @@ public sealed partial class MainWindow
 
     private Control PamActionLoading()
     {
-        if (!_pamActionSlow) return new Border { Height = 32 };
-        return new Border { Height = 32, CornerRadius = new CornerRadius(0), Name = "ActionSkeleton" }.Brush(Border.BackgroundProperty, "Track");
+        if (!_pamActionSlow) return new Border { Height = RowHeight };
+        return new Border { Height = RowHeight, CornerRadius = new CornerRadius(0), Name = "ActionSkeleton" }.Brush(Border.BackgroundProperty, "Track");
     }
 
     private static Control PamSkeleton(string name)
@@ -256,7 +256,7 @@ public sealed partial class MainWindow
         var s = Stack(Sp(2));
         s.Name = name;
         for (var i = 0; i < 3; i++)
-            s.Children.Add(new Border { Height = 32, CornerRadius = new CornerRadius(0) }.Brush(Border.BackgroundProperty, "Track"));
+            s.Children.Add(new Border { Height = RowHeight, CornerRadius = new CornerRadius(0) }.Brush(Border.BackgroundProperty, "Track"));
         return Card(s, name + "Card");
     }
 
@@ -682,9 +682,9 @@ public sealed partial class MainWindow
         var members = shell.Members.Where(m => m["department"] == selected).ToList();
         var widths = new[] { new GridLength(180), new GridLength(140), new GridLength(1, GridUnitType.Star), new GridLength(160) };
         var table = new Grid { Name = "WorkspaceMembers" };
-        table.RowDefinitions.Add(new RowDefinition(32, GridUnitType.Pixel));
+        table.RowDefinitions.Add(new RowDefinition(RowHeight, GridUnitType.Pixel));
         var header = Columns(widths.ToList());
-        header.Height = 32;
+        header.Height = RowHeight;
         var keys = new[] { "pam.workspace.user", "pam.workspace.role", "pam.workspace.locations", "pam.workspace.groups" };
         for (int i = 0; i < keys.Length; i++) header.Children.Add(Cell(Loc.T(keys[i]), i, false, "TextSecondary", FontWeight.SemiBold, 11));
         Grid.SetRow(header, 0);
@@ -698,7 +698,7 @@ public sealed partial class MainWindow
             var groups = string.Join(", ", shell.Members.Where(m => m["user"] == user).Select(m => m["department"]).Distinct());
             var values = new[] { user, Loc.T("pam.role." + member["role"]), locations.Length > 0 ? locations : "—", groups };
             var line = Columns(widths.ToList());
-            line.Height = 32;
+            line.Height = RowHeight;
             for (int i = 0; i < values.Length; i++)
             {
                 var cell = Cell(values[i], i, false, "TextPrimary", i == 0 ? FontWeight.SemiBold : FontWeight.Normal);
@@ -783,7 +783,7 @@ public sealed partial class MainWindow
     private Control PamRowView(PamRow r, (string Key, string Field, GridLength Width, bool Ltr)[] cols)
     {
         var row = Columns(cols.Select(c => c.Width).ToList());
-        row.Height = 32;
+        row.Height = RowHeight;
         for (int i = 0; i < cols.Length; i++)
         {
             var t = Cell(PamValue(r, cols[i].Field), i, false, i == 0 ? "TextPrimary" : "TextPrimary", i == 0 ? FontWeight.SemiBold : FontWeight.Normal);
@@ -803,7 +803,7 @@ public sealed partial class MainWindow
     {
         var cols = PamColumnsFor(_pamQueue);
         var header = Columns(cols.Select(c => c.Width).ToList());
-        header.Height = 32;
+        header.Height = RowHeight;
         for (int i = 0; i < cols.Length; i++)
             header.Children.Add(Cell(Loc.T(cols[i].Key), i, false, "TextSecondary", FontWeight.SemiBold, 11));
         var head = new Border { Child = header, BorderThickness = new Thickness(0, 0, 0, 1) }.Brush(Border.BorderBrushProperty, "Border");
@@ -1236,7 +1236,7 @@ public sealed partial class MainWindow
 
         _ = PamEnsureSessionView();
         if (_pamSessionView is not { } view)
-            return _pamSessionSlow ? PamSkeleton("SessionSkeleton") : Card(new Border { Height = 32 }, "SessionLoadingCard");
+            return _pamSessionSlow ? PamSkeleton("SessionSkeleton") : Card(new Border { Height = RowHeight }, "SessionLoadingCard");
         var sLoc = view.ValueKind == JsonValueKind.Object && view.GetProperty("session").GetArrayLength() > 0 ? view.GetProperty("session")[0].GetProperty("s_loc").GetString()! : "";
         var input = new TextBox { Name = "ScanInput", Width = 320, Watermark = Loc.T("pam.scan.hint"), FlowDirection = FlowDirection.LeftToRight };
         input.KeyDown += (_, e) => { if (e.Key == Key.Enter && (input.Text ?? "").Trim().Length > 0) { PamScanTag(input.Text!); e.Handled = true; } };

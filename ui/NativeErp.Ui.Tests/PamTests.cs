@@ -221,6 +221,32 @@ public class PamTests(ITestOutputHelper log)
     }
 
     [AvaloniaFact]
+    public void Compact_density_toggle_uses_28px_rows_and_saves_the_preference()
+    {
+        using var w = new Workspace();
+        PamSeed.Seed(w, session: false);
+        var original = NativeErp.Ui.Workspace.CompactDensity();
+        var win = Open(w, PamSeed.PamAdmin, "register");
+        try
+        {
+            var row = win.GetVisualDescendants().OfType<Border>().First(b => b.Name?.StartsWith("PamRow-") == true);
+            var comfortable = row.Bounds.Height;
+            win.SetCompactDensity(true);
+            Shots.Settle();
+            Assert.True(win.CompactDensity);
+            Assert.True(NativeErp.Ui.Workspace.CompactDensity());
+            row = win.GetVisualDescendants().OfType<Border>().First(b => b.Name?.StartsWith("PamRow-") == true);
+            Assert.True(row.Bounds.Height < comfortable, $"compact {row.Bounds.Height} < comfortable {comfortable}");
+            Assert.True(row.Bounds.Height <= 29, row.Bounds.Height.ToString());
+        }
+        finally
+        {
+            win.SetCompactDensity(original);
+            win.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public void Pam_only_user_starts_on_assets_without_recording_a_denial()
     {
         using var w = new Workspace();

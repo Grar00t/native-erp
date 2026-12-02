@@ -56,6 +56,8 @@ public static class Loc
         ["search.key"] = ("Ctrl+K", "Ctrl+K"),
         ["company.none"] = ("No company", "لا توجد شركة"),
         ["lang.toggle"] = ("العربية", "English"),
+        ["density.comfortable"] = ("Comfortable", "مريح"),
+        ["density.compact"] = ("Compact", "مضغوط"),
         ["kpi.companies"] = ("Companies", "الشركات"),
         ["kpi.contracts"] = ("Contracts", "العقود"),
         ["kpi.orders"] = ("Purchase orders", "أوامر الشراء"),
