@@ -4,6 +4,7 @@ A desktop ERP for one or more companies in one local SQLite file. The C11 core (
 library `records`) holds companies, contracts, purchase orders, receipts, supplier invoices,
 accounts, journals, stock valuation, backup and recovery; amounts are int64 SAR halalas.
 `ui/` is an Avalonia front end over the core, loaded as `liberpcore.so` / `erpcore.dll`.
+`src/sheet.c` is the spreadsheet foundation: validated workbook cells with deterministic CSV and XLSX export bytes.
 `src/pam.c` adds property and asset management over the Oracle EBS Fixed Assets register: the
 department tag spreadsheets imported as entered with data-quality flags, inventory scans that
 never move an asset, exceptions verified by a second person, transfers approved by both

@@ -47,3 +47,4 @@ delete-pdf-pages	Export the pages to keep	implemented via page selection
 extract-pdf-pages	Export one or more pages	implemented
 reorder-pdf-pages	Specify order such as 3,1-2	implemented
 rotate-pdf	Rotate selected page collection clockwise	implemented; UI increments 90°
+spreadsheet-export	CSV and uncompressed OOXML XLSX bytes from workbook cells	implemented in core; UI integration unavailable
