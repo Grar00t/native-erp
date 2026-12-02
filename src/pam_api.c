@@ -461,11 +461,11 @@ ERP_API char *erp_pam_asset(Store *s, const char *user, const char *company, int
         {"flags", "SELECT asset,rule,detail,state,decision,resolved_by,resolved_at FROM pam_flag "
                   "WHERE asset=?1 AND company=?2 ORDER BY rule"},
         {"custody", "SELECT transfer,from_s_loc,to_s_loc,oracle_ref,recorded_at FROM pam_custody c "
-                    "WHERE asset=?1 AND ?2=?2 ORDER BY recorded_at"},
+                    "WHERE asset=?1 AND ?2=?2 AND EXISTS(SELECT 1 FROM pam_asset a WHERE a.id=?1 AND a.company=?2) ORDER BY recorded_at"},
         {"transfers", "SELECT id,from_s_loc,to_s_loc,move_type,state,requested_by,requested_at "
                       "FROM pam_transfer WHERE asset=?1 AND company=?2 ORDER BY id"},
         {"documents", "SELECT rowid id,kind,path,sha256,added_by,added_at FROM pam_document WHERE "
-                      "asset=?1 AND ?2=?2 ORDER BY rowid"},
+                      "asset=?1 AND ?2=?2 AND EXISTS(SELECT 1 FROM pam_asset a WHERE a.id=?1 AND a.company=?2) ORDER BY rowid"},
         {"activity",
          "SELECT e.id,e.stamp,e.action,e.data FROM event e JOIN pam_asset a ON a.id=?1 AND "
          "a.company=?2 WHERE e.company=?2 AND (e.ref=a.tag OR e.ref='ASSET-'||a.id OR e.ref IN("
