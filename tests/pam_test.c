@@ -281,6 +281,13 @@ int main(int argc, char **argv) {
     CHECK(scalar(&s, "SELECT count(*) FROM pam_member WHERE company='TEST' AND department='ENV' AND user='custa' AND role='custodian'") == 1);
     CHECK(scalar(&s, "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='pam_document'") == 1);
     store_close(&s);
+
+    /* Backup validation accepts a database from before the additive membership/document migration;
+       opening it still applies the migration. */
+    sqlite3 *raw = NULL;
+    CHECK(sqlite3_open(path, &raw) == SQLITE_OK);
+    CHECK(sqlite3_exec(raw, "DROP TABLE pam_member; DROP TABLE pam_document", 0, 0, 0) == SQLITE_OK);
+    CHECK(sqlite3_close(raw) == SQLITE_OK);
     RecoveryCounts counts = {0};
     CHECK(recovery_verify(path, &counts) == REC_OK);
 
