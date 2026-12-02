@@ -249,7 +249,6 @@ public static class Loc
         ["pam.rule.DATE_RECEIVED_UNPARSED"] = ("DATE RECEIVED could not be read. Enter it as YYYY-MM-DD.", "تعذّرت قراءة تاريخ الاستلام. أدخله بالصيغة YYYY-MM-DD."),
         ["pam.rule.DATE_UNPARSED"] = ("DATE could not be read. Enter it as YYYY-MM-DD.", "تعذّرت قراءة التاريخ. أدخله بالصيغة YYYY-MM-DD."),
         ["pam.value.SLOC_FORMAT"] = ("Correct S/LOC (empty = normalised)", "الموقع الصحيح (فارغ = الموحّد)"),
-        ["pam.value.SLOC_UNKNOWN"] = ("", ""),
         ["pam.value.ZERO_COST_BUNDLED"] = ("Priced TAG, amount or reason", "رقم الوسم المسعّر أو المبلغ أو السبب"),
         ["pam.value.UNTAGGED"] = ("TAG", "رقم الوسم"),
         ["pam.value.NO_SERIAL_REASON"] = ("Reason", "السبب"),

@@ -1,4 +1,5 @@
 using System.Linq;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -59,14 +60,64 @@ public class AcceptanceTests
         var sheet = Tree.Named<Avalonia.Controls.Shapes.Path>(english, "NavRecordsIcon");
         var danger = ((ISolidColorBrush)pdf.Stroke!).Color;
         var success = ((ISolidColorBrush)sheet.Stroke!).Color;
+        var image = Tree.Named<Avalonia.Controls.Shapes.Path>(english, "NavImageIcon");
+        var info = ((ISolidColorBrush)image.Stroke!).Color;
         Assert.True(danger.R > danger.G && danger.R > danger.B, "PDF icon uses the red Danger token");
         Assert.True(success.G > success.R && success.G > success.B, "sheet icon uses the green Success token");
+        Assert.True(info.B > info.R && info.B > info.G, "image icon uses the blue Info token");
+        var englishHome = Tree.Bounds(Tree.Named<Control>(english, "NavHomeIcon"), english);
+        var width = english.Bounds.Width;
         english.Close();
 
         var arabic = Shots.Open(w, Lang.Ar, ThemeVariant.Light);
         var rights = names.Select(name => Tree.Bounds(Tree.Named<Control>(arabic, name + "Icon"), arabic).Right).ToArray();
         Assert.All(rights, x => Assert.Equal(rights[0], x, 1));
+        var arabicHome = Tree.Bounds(Tree.Named<Control>(arabic, "NavHomeIcon"), arabic);
+        Assert.Equal(width - englishHome.Right, arabicHome.X, 1);
         arabic.Close();
+    }
+
+    [AvaloniaFact]
+    public void Navigation_supports_keyboard_focus_and_activation()
+    {
+        using var w = new Workspace();
+        w.SeedCompany();
+        var win = Shots.Open(w, Lang.En, ThemeVariant.Light);
+        var home = Tree.Named<Button>(win, "NavHome");
+        home.Focus();
+        Shots.Settle();
+        Assert.True(home.IsFocused);
+        win.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+        Shots.Settle();
+        var records = Tree.Named<Button>(win, "NavRecords");
+        Assert.True(records.IsFocused, "Down moves from Home to Records");
+        Assert.Equal(new Thickness(1), records.BorderThickness);
+        Assert.IsType<SolidColorBrush>(records.BorderBrush);
+        win.KeyPress(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, null);
+        Shots.Settle();
+        Assert.True(home.IsFocused, "Up moves back to Home");
+        win.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+        Shots.Settle();
+        Assert.True(records.IsFocused, "Tab also moves from Home to Records");
+        win.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
+        Shots.Settle();
+        Assert.True(Tree.Has(win, "RecordsTable"), "Enter activates the focused navigation item");
+        win.Close();
+    }
+
+    [Fact]
+    public void Every_string_key_has_english_and_arabic_text()
+    {
+        var field = typeof(Loc).GetField("S", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+        var strings = (System.Collections.Generic.IReadOnlyDictionary<string, (string En, string Ar)>)field!.GetValue(null)!;
+        Assert.NotEmpty(strings);
+        foreach (var (key, value) in strings)
+        {
+            Assert.False(string.IsNullOrWhiteSpace(value.En), key);
+            Assert.False(string.IsNullOrWhiteSpace(value.Ar), key);
+            Assert.NotEqual(key, value.En);
+            Assert.NotEqual(key, value.Ar);
+        }
     }
 
     [AvaloniaFact]

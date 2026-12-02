@@ -232,6 +232,20 @@ public sealed partial class MainWindow : Window
         return button;
     }
 
+    private static void NavKeys(Button button, StackPanel items)
+    {
+        button.KeyDown += (_, e) =>
+        {
+            if (e.Key is not (Key.Up or Key.Down)) return;
+            var buttons = items.Children.OfType<Button>().Where(b => b.IsEffectivelyVisible && b.IsEnabled).ToList();
+            var index = buttons.IndexOf(button);
+            if (index < 0 || buttons.Count == 0) return;
+            var delta = e.Key == Key.Down ? 1 : -1;
+            buttons[(index + delta + buttons.Count) % buttons.Count].Focus(NavigationMethod.Directional);
+            e.Handled = true;
+        };
+    }
+
     private Control BuildNav()
     {
         var items = new StackPanel { Spacing = Sp(1), Margin = new Thickness(Sp(3), Sp(4)) };
@@ -254,6 +268,7 @@ public sealed partial class MainWindow : Window
             var b = NavButton(Loc.T(key), "Nav" + page, icon, brush);
             if (page == _page) b.Classes.Add("active");
             b.Click += (_, _) => Navigate(page);
+            NavKeys(b, items);
             items.Children.Add(b);
         }
         var tools = Text(Loc.T("nav.tools"), 11, "ChromeMuted", FontWeight.SemiBold);
@@ -261,8 +276,10 @@ public sealed partial class MainWindow : Window
         items.Children.Add(tools);
         var pdf = NavButton(Loc.T("tools.pdf"), "NavPdf", "pdf", "Danger");
         pdf.Click += async (_, _) => { var f = await Pick(); if (f != null) OpenPdf(f); };
-        var image = NavButton(Loc.T("tools.image"), "NavImage", "image", "ChromeMuted");
+        var image = NavButton(Loc.T("tools.image"), "NavImage", "image", "Info");
         image.Click += async (_, _) => { var f = await Pick(); if (f != null) OpenImage(f); };
+        NavKeys(pdf, items);
+        NavKeys(image, items);
         items.Children.Add(pdf);
         items.Children.Add(image);
         var footer = Text(Loc.T("user.label", _user), 11, "ChromeMuted", name: "UserLabel");

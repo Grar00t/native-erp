@@ -97,6 +97,11 @@
       <Setter Property="Foreground" Value="{DynamicResource ChromeText}" />
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
+    <!-- Keyboard focus is a visible ring, independent of the hover fill. -->
+    <Style Selector="Button.nav:focus-visible">
+      <Setter Property="BorderBrush" Value="{DynamicResource FocusRing}" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
     <Style Selector="Button.chip">
       <Setter Property="Height" Value="28" />
       <Setter Property="Background" Value="Transparent" />
