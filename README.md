@@ -22,8 +22,8 @@ database file can bypass the application (`WorkspaceTests`).
 Linux: a C11 compiler, CMake 3.20+, the SQLite development package (with FTS5), the .NET 8
 SDK, and PDFium `chromium/8179` (`pdfium-linux-x64.tgz`, SHA-256
 `b4766a6bf2856efbcc6c3cc7d6ae9022bdc6bb36ddc1acdd92d1f1873f773f4b`) extracted to
-`.deps/linux`. `ui/build.sh` builds the core, the app and the tests with .NET and Avalonia
-telemetry off.
+`.deps/linux`. .NET 8 builds roll forward to newer installed runtimes such as .NET 10.
+`ui/build.sh` builds the core, the app and the tests with .NET and Avalonia telemetry off.
 
 ```sh
 cmake -S . -B build-linux -DCMAKE_BUILD_TYPE=Release
