@@ -211,7 +211,7 @@ public sealed partial class MainWindow
     private Task PamEnsureActionData(long batch)
     {
         if (_store == null || _pamQueue is not "ready" and not "batches") return Task.CompletedTask;
-        var key = _pamQueue + ":" + batch;
+        var key = _company + ":" + _pamQueue + ":" + batch;
         if (_pamActionKey == key && _pamActionData != null) return Task.CompletedTask;
         if (_pamActionKey == key && _pamActionLoading is { IsCompleted: false }) return _pamActionLoading;
         var store = _store; var company = _company; var queue = _pamQueue;
