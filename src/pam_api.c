@@ -249,27 +249,40 @@ ERP_API int erp_pam_reconcile(Store *s, const char *user, const char *company, i
 ERP_API char *erp_pam_departments(Store *s, const char *user, const char *company) {
     if (!view(s, user, company))
         return NULL;
+    int manage = access_allowed(s, user, company, "pam", "admin");
+    if (manage < 0)
+        return NULL;
     return array(s, prepare(s,
-                            "SELECT code,name_en,name_ar FROM pam_department WHERE company=?1 "
-                            "ORDER BY code",
-                            "t", company));
+                            "SELECT code,name_en,name_ar FROM pam_department d WHERE company=?1 "
+                            "AND (?3 OR EXISTS(SELECT 1 FROM pam_member pm WHERE pm.company=?1 "
+                            "AND pm.user=?2 AND pm.department=d.code)) ORDER BY code",
+                            "tti", company, user, (int64_t)manage));
 }
 ERP_API char *erp_pam_locations(Store *s, const char *user, const char *company) {
     if (!view(s, user, company))
         return NULL;
+    int manage = access_allowed(s, user, company, "pam", "admin");
+    if (manage < 0)
+        return NULL;
     return array(s, prepare(s,
-                            "SELECT s_loc,m_loc,department,custodian FROM pam_location WHERE "
-                            "company=?1 ORDER BY s_loc",
-                            "t", company));
+                            "SELECT s_loc,m_loc,department,custodian FROM pam_location l WHERE "
+                            "company=?1 AND (?3 OR EXISTS(SELECT 1 FROM pam_member pm WHERE "
+                            "pm.company=?1 AND pm.user=?2 AND pm.department=l.department)) "
+                            "ORDER BY s_loc", "tti", company, user, (int64_t)manage));
 }
 ERP_API char *erp_pam_members(Store *s, const char *user, const char *company,
                               const char *department) {
     if (!view(s, user, company))
         return NULL;
+    int manage = access_allowed(s, user, company, "pam", "admin");
+    if (manage < 0)
+        return NULL;
     return array(s, prepare(s,
-                            "SELECT department,user,role FROM pam_member WHERE company=?1 AND "
-                            "(?2='' OR department=?2) ORDER BY department,user",
-                            "tt", company, department));
+                            "SELECT department,user,role FROM pam_member m WHERE company=?1 AND "
+                            "(?2='' OR department=?2) AND (?4 OR EXISTS(SELECT 1 FROM pam_member pm "
+                            "WHERE pm.company=?1 AND pm.user=?3 AND pm.department=m.department)) "
+                            "ORDER BY department,user",
+                            "ttti", company, department, user, (int64_t)manage));
 }
 /* department "" sums every department the user is a member of. */
 ERP_API char *erp_pam_summary(Store *s, const char *user, const char *company,
@@ -277,10 +290,16 @@ ERP_API char *erp_pam_summary(Store *s, const char *user, const char *company,
     if (!view(s, user, company))
         return NULL;
     return array(s, prepare(s,
-                            "SELECT queue,sum(n) n,max(updated_at) updated_at FROM pam_summary "
-                            "WHERE company=?1 AND (?2='' OR department=?2) AND EXISTS(SELECT 1 "
-                            "FROM pam_member pm WHERE pm.company=?1 AND pm.user=?3 AND "
-                            "pm.department=pam_summary.department) GROUP BY queue ORDER BY queue",
+                            "SELECT queue,sum(n) n,max(updated_at) updated_at FROM ("
+                            "SELECT queue,n,updated_at FROM pam_summary WHERE company=?1 AND "
+                            "queue NOT IN('transfers','ready') AND (?2='' OR department=?2) AND "
+                            "EXISTS(SELECT 1 FROM pam_member pm WHERE pm.company=?1 AND pm.user=?3 "
+                            "AND pm.department=pam_summary.department) UNION ALL "
+                            "SELECT queue,n,updated_at FROM pam_transfer_summary r WHERE company=?1 "
+                            "AND EXISTS(SELECT 1 FROM pam_member pm WHERE pm.company=?1 AND "
+                            "pm.user=?3 AND (?2='' OR pm.department=?2) AND "
+                            "pm.department IN(r.origin_department,r.destination_department))) "
+                            "GROUP BY queue ORDER BY queue",
                             "ttt", company, department, user));
 }
 
@@ -320,6 +339,23 @@ ERP_API char *erp_pam_oldest_exceptions(Store *s, const char *user, const char *
                             "tttiit", company, department, after_stamp, after_id, limit, user));
 }
 
+/* The selected department must be one of the caller's memberships, including on incoming
+   transfers. EXISTS avoids duplicate rows for users who belong to both departments. */
+#define TRANSFER_SCOPE(department, actor) \
+    "EXISTS(SELECT 1 FROM pam_member pm WHERE pm.company=t.company AND pm.user=" actor \
+    " AND (" department "='' OR pm.department=" department ") AND (pm.department=t.department " \
+    "OR EXISTS(SELECT 1 FROM pam_location dl WHERE dl.company=t.company AND " \
+    "dl.s_loc=t.to_s_loc AND dl.department=pm.department)))"
+#define VISIBLE_BATCH_COUNTERS \
+    "FROM pam_batch_summary r WHERE r.batch=b.id AND r.company=b.company AND " \
+    "EXISTS(SELECT 1 FROM pam_member pm WHERE pm.company=r.company AND pm.user=?6 " \
+    "AND (?2='' OR pm.department=?2) AND " \
+    "pm.department IN(r.origin_department,r.destination_department))"
+#define VISIBLE_LOOKUP_COUNTERS \
+    "FROM pam_lookup_summary r WHERE r.company=l.company AND r.kind=l.kind AND r.raw=l.raw " \
+    "AND (?2='' OR r.department=?2) AND EXISTS(SELECT 1 FROM pam_member pm WHERE " \
+    "pm.company=r.company AND pm.user=?6 AND pm.department=r.department)"
+
 /* Queue definitions. ?1 company, ?2 department ('' = all), ?3 after id, ?4 limit, ?5 term
    (prefix on TAG, SERIAL #, S/LOC or P.O.), ?6 acting user. Each selects the paging key first. */
 static const char *queue_sql(const char *queue) {
@@ -349,37 +385,40 @@ static const char *queue_sql(const char *queue) {
          "SELECT t.id,t.asset,t.tag,a.description,t.from_s_loc,t.to_s_loc,t.move_type,t.return_date,"
          "t.reason,t.requested_by,t.origin_custodian,t.origin_state,t.dest_custodian,t.dest_state,"
          "t.state,t.department FROM pam_transfer t JOIN pam_asset a ON a.id=t.asset WHERE "
-         "t.company=?1 AND (?2='' OR t.department=?2) AND t.state='SUBMITTED' AND "
+         "t.company=?1 AND t.state='SUBMITTED' AND "
          "((t.origin_custodian=?6 AND t.origin_state='PENDING') OR (t.dest_custodian=?6 AND "
          "t.dest_state='PENDING')) AND t.id>?3 AND (?5='' OR substr(t.tag,1,length(?5))=?5) "
-         "AND EXISTS(SELECT 1 FROM pam_member pm WHERE pm.company=?1 AND pm.user=?6 AND "
-         "(pm.department=t.department OR EXISTS(SELECT 1 FROM pam_location dl WHERE "
-         "dl.company=t.company AND dl.s_loc=t.to_s_loc AND dl.department=pm.department))) ORDER BY t.id LIMIT ?4"},
+         "AND " TRANSFER_SCOPE("?2", "?6") " ORDER BY t.id LIMIT ?4"},
         {"transfers",
          "SELECT t.id,t.asset,t.tag,a.description,t.from_s_loc,t.to_s_loc,t.move_type,t.return_date,"
          "t.reason,t.requested_by,t.origin_custodian,t.origin_state,t.dest_custodian,t.dest_state,"
          "t.state,t.department FROM pam_transfer t JOIN pam_asset a ON a.id=t.asset WHERE "
-         "t.company=?1 AND (?2='' OR t.department=?2) AND t.state IN('SUBMITTED','APPROVED') AND "
-         "t.id>?3 AND (?5='' OR substr(t.tag,1,length(?5))=?5) AND EXISTS(SELECT 1 FROM "
-         "pam_member pm WHERE pm.company=?1 AND pm.user=?6 AND (pm.department=t.department OR "
-         "EXISTS(SELECT 1 FROM pam_location dl WHERE dl.company=t.company AND "
-         "dl.s_loc=t.to_s_loc AND dl.department=pm.department))) "
-         "ORDER BY t.id LIMIT ?4"},
-        {"ready", "SELECT t.id,t.asset,t.tag,a.description,t.from_s_loc,t.to_s_loc,t.origin_custodian,"
-                  "t.dest_custodian,t.state,t.department FROM pam_transfer t JOIN pam_asset a ON "
-                  "a.id=t.asset WHERE t.company=?1 AND (?2='' OR t.department=?2) AND t.state "
-                  "IN('APPROVED','FAILED') AND t.move_type='PERMANENT' AND t.id>?3 AND (?5='' OR "
-                  "substr(t.tag,1,length(?5))=?5) AND EXISTS(SELECT 1 FROM pam_member pm WHERE "
-                  "pm.company=?1 AND pm.user=?6 AND (pm.department=t.department OR EXISTS(SELECT "
-                  "1 FROM pam_location dl WHERE dl.company=t.company AND dl.s_loc=t.to_s_loc AND "
-                  "dl.department=pm.department))) ORDER BY t.id "
-                  "LIMIT ?4"},
+         "t.company=?1 AND t.state IN('SUBMITTED','APPROVED') AND "
+         "t.id>?3 AND (?5='' OR substr(t.tag,1,length(?5))=?5) AND "
+         TRANSFER_SCOPE("?2", "?6") " ORDER BY t.id LIMIT ?4"},
+        {"awaiting",
+         "SELECT t.id,t.asset,t.tag,a.description,t.from_s_loc,t.to_s_loc,t.move_type,t.return_date,"
+         "t.reason,t.requested_by,t.origin_custodian,t.origin_state,t.dest_custodian,t.dest_state,"
+         "t.state,t.department FROM pam_transfer t JOIN pam_asset a ON a.id=t.asset WHERE "
+         "t.company=?1 AND t.state='SUBMITTED' AND "
+         "t.id>?3 AND (?5='' OR substr(t.tag,1,length(?5))=?5) AND "
+         TRANSFER_SCOPE("?2", "?6") " ORDER BY t.id LIMIT ?4"},
+        {"ready",
+         "SELECT t.id,t.asset,t.tag,a.description,t.from_s_loc,t.to_s_loc,t.origin_custodian,"
+         "t.dest_custodian,t.state,t.department FROM pam_transfer t JOIN pam_asset a ON "
+         "a.id=t.asset WHERE t.company=?1 AND t.state IN('APPROVED','FAILED') AND "
+         "t.move_type='PERMANENT' AND t.id>?3 AND (?5='' OR substr(t.tag,1,length(?5))=?5) AND "
+         TRANSFER_SCOPE("?2", "?6") " ORDER BY t.id LIMIT ?4"},
         {"batches",
-         "SELECT b.id,b.method,b.state,b.created_by,b.created_at,b.locked_at,(SELECT count(*) FROM "
-         "pam_batch_line l WHERE l.batch=b.id) lines,(SELECT count(*) FROM pam_batch_line l WHERE "
-         "l.batch=b.id AND l.status='POSTED') posted,(SELECT count(*) FROM pam_batch_line l WHERE "
-         "l.batch=b.id AND l.status='FAILED') failed FROM pam_batch b WHERE b.company=?1 AND "
-         "?2=?2 AND b.id>?3 AND ?5=?5 AND ?6=?6 ORDER BY b.id LIMIT ?4"},
+         "SELECT b.id,b.method,b.state,b.created_by,b.created_at,b.locked_at,"
+         "(SELECT coalesce(sum(r.n),0) " VISIBLE_BATCH_COUNTERS ") lines,"
+         "(SELECT coalesce(sum(r.n),0) " VISIBLE_BATCH_COUNTERS " AND r.status='POSTED') posted,"
+         "(SELECT coalesce(sum(r.n),0) " VISIBLE_BATCH_COUNTERS " AND r.status='FAILED') failed "
+         "FROM pam_batch b WHERE b.company=?1 AND b.id>?3 AND ?5=?5 AND "
+         "(EXISTS(SELECT 1 " VISIBLE_BATCH_COUNTERS " AND r.n>0) OR (b.created_by=?6 AND "
+         "NOT EXISTS(SELECT 1 FROM pam_batch_summary r WHERE r.batch=b.id AND r.n>0) AND "
+         "EXISTS(SELECT 1 FROM pam_member pm WHERE pm.company=b.company AND pm.user=?6 "
+         "AND (?2='' OR pm.department=?2)))) ORDER BY b.id LIMIT ?4"},
         {"flags",
          /* One asset can carry several flags: the flag's own rowid is the key. */
          "SELECT f.rowid id,f.asset,f.rule,f.detail,a.tag,a.tag_raw,a.description,a.po,a.cost_raw,"
@@ -388,10 +427,10 @@ static const char *queue_sql(const char *queue) {
          "(?5='' OR f.rule=?5) AND EXISTS(SELECT 1 FROM pam_member pm WHERE pm.company=?1 AND "
          "pm.user=?6 AND pm.department=f.department) ORDER BY f.rowid LIMIT ?4"},
         {"lookups",
-         "SELECT rowid id,kind,raw,(SELECT count(*) FROM pam_asset a WHERE a.company=l.company AND "
-         "(CASE l.kind WHEN 'MANUFACTURER' THEN a.manufacturer_raw ELSE a.m_loc_raw END)=l.raw) "
-         "rows FROM pam_lookup l WHERE company=?1 AND ?2=?2 AND state='PENDING' AND rowid>?3 AND "
-         "(?5='' OR kind=?5) AND ?6=?6 ORDER BY rowid LIMIT ?4"},
+         "SELECT l.rowid id,l.kind,l.raw,(SELECT coalesce(sum(r.n),0) " VISIBLE_LOOKUP_COUNTERS
+         ") rows FROM pam_lookup l WHERE l.company=?1 AND l.state='PENDING' AND l.rowid>?3 AND "
+         "(?5='' OR l.kind=?5) AND EXISTS(SELECT 1 " VISIBLE_LOOKUP_COUNTERS
+         ") ORDER BY l.rowid LIMIT ?4"},
         {"disposals",
          "SELECT d.id,a.tag,a.description,a.cost_raw,a.s_loc,d.reason,d.requested_by,"
          "d.requested_at,d.decided_by,d.state,d.department FROM pam_disposal d JOIN pam_asset a ON "
@@ -449,6 +488,11 @@ ERP_API char *erp_pam_page(Store *s, const char *user, const char *company, cons
 ERP_API char *erp_pam_asset(Store *s, const char *user, const char *company, int64_t id) {
     if (!view(s, user, company))
         return NULL;
+    int visible = pam_asset_visible(s, user, company, id);
+    if (visible < 0)
+        return NULL;
+    if (!visible)
+        id = 0; /* Same empty result for unknown and out-of-scope identifiers. */
     static const char *const parts[][2] = {
         {"asset",
          "SELECT a.id,a.tag,a.tag_raw,a.stock_no,a.description,a.hr,a.serial,a.serial_raw,"
@@ -502,6 +546,22 @@ ERP_API char *erp_pam_asset(Store *s, const char *user, const char *company, int
 ERP_API char *erp_pam_session(Store *s, const char *user, const char *company, int64_t session) {
     if (!view(s, user, company))
         return NULL;
+    sqlite3_stmt *permission = prepare(s,
+        "SELECT EXISTS(SELECT 1 FROM pam_session x JOIN pam_location l ON l.company=x.company "
+        "AND l.s_loc=x.s_loc JOIN pam_member pm ON pm.company=x.company AND "
+        "pm.department=l.department AND pm.user=?3 WHERE x.id=?1 AND x.company=?2)",
+        "itt", session, company, user);
+    if (!permission)
+        return NULL;
+    int rc = sqlite3_step(permission);
+    int visible = rc == SQLITE_ROW && sqlite3_column_int(permission, 0);
+    sqlite3_finalize(permission);
+    if (rc != SQLITE_ROW) {
+        snprintf(s->error, sizeof s->error, "%s", sqlite3_errmsg(s->db));
+        return NULL;
+    }
+    if (!visible)
+        session = 0;
     static const char *const parts[][2] = {
         {"session", "SELECT id,s_loc,started_by,started_at,closed_by,closed_at FROM pam_session "
                     "WHERE id=?1 AND company=?2"},
@@ -521,13 +581,17 @@ ERP_API char *erp_pam_session(Store *s, const char *user, const char *company, i
          "pam_asset a ON a.company=x.company AND a.s_loc=x.s_loc AND a.tag IS NOT NULL AND "
          "a.retired_ref IS NULL WHERE x.id=?1 AND x.company=?2 AND NOT EXISTS(SELECT 1 FROM "
          "pam_scan c WHERE c.session=x.id AND c.tag=a.tag) ORDER BY a.tag LIMIT 500"},
-        {"open", "SELECT id FROM pam_session WHERE company=?2 AND closed_at IS NULL AND ?1=?1 "
-                 "ORDER BY id"},
+        {"open", "SELECT x.id FROM pam_session x JOIN pam_location l ON l.company=x.company "
+                 "AND l.s_loc=x.s_loc JOIN pam_member pm ON pm.company=x.company AND "
+                 "pm.department=l.department AND pm.user=?3 WHERE x.company=?2 AND "
+                 "x.closed_at IS NULL AND ?1=?1 ORDER BY x.id"},
     };
     Json j = {0};
     raw(&j, "{");
     for (size_t i = 0; i < sizeof parts / sizeof *parts && !j.failed; ++i) {
-        sqlite3_stmt *p = prepare(s, parts[i][1], "it", session, company);
+        sqlite3_stmt *p = !strcmp(parts[i][0], "open")
+            ? prepare(s, parts[i][1], "itt", session, company, user)
+            : prepare(s, parts[i][1], "it", session, company);
         if (!p) {
             j.failed = 1;
             break;
@@ -552,6 +616,7 @@ ERP_API char *erp_pam_batch_lines(Store *s, const char *user, const char *compan
                          "SELECT l.transfer id,t.tag,t.from_s_loc,t.to_s_loc,t.origin_custodian,"
                          "t.dest_custodian,l.status,l.oracle_ref,l.message FROM pam_batch_line l "
                          "JOIN pam_batch b ON b.id=l.batch JOIN pam_transfer t ON "
-                         "t.id=l.transfer WHERE l.batch=?1 AND b.company=?2 ORDER BY l.transfer",
-                         "it", batch, company));
+                         "t.id=l.transfer WHERE l.batch=?1 AND b.company=?2 AND t.company=b.company "
+                         "AND " TRANSFER_SCOPE("''", "?3") " ORDER BY l.transfer",
+                         "itt", batch, company, user));
 }

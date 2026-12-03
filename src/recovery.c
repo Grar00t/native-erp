@@ -69,6 +69,23 @@ static int additive_object_unused(sqlite3 *db, const char *action) {
 }
 
 static int allow_additive_pam_schema(sqlite3 *db, Store *reference) {
+    /* Route counters are derived from transfers, so genuine older backups can rebuild them.
+       Partial installations still fail the exact schema comparison below. */
+    if (!object_exists(db, "table", "pam_transfer_summary") &&
+        sqlite3_exec(reference->db,
+            "DROP TRIGGER pam_route_sum_insert; DROP TRIGGER pam_route_sum_update;"
+            "DROP TABLE pam_transfer_summary", NULL, NULL, NULL) != SQLITE_OK)
+        return 0;
+    if (!object_exists(db, "table", "pam_lookup_summary") &&
+        sqlite3_exec(reference->db,
+            "DROP TRIGGER pam_lookup_sum_insert; DROP TABLE pam_lookup_summary",
+            NULL, NULL, NULL) != SQLITE_OK)
+        return 0;
+    if (!object_exists(db, "table", "pam_batch_summary") &&
+        sqlite3_exec(reference->db,
+            "DROP TRIGGER pam_batch_sum_insert; DROP TRIGGER pam_batch_sum_update;"
+            "DROP TABLE pam_batch_summary", NULL, NULL, NULL) != SQLITE_OK)
+        return 0;
     if (!object_exists(db, "table", "pam_member")) {
         if (!additive_object_unused(db, "PAM_MEMBER"))
             return 0;

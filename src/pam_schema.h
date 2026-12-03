@@ -5,6 +5,79 @@
    values are stored beside them, never over them. A scan never changes the register: only a
    transfer recorded as posted to Oracle moves an asset (pam_custody). Queue counts live in
    pam_summary and are maintained by the triggers below in the same transaction as the change. */
+/* Route counters let incoming departments see transfer counts without counting records on
+   screen open. A route is selected once even when the caller belongs to both departments. */
+static const char pam_transfer_summary_schema_sql[] =
+    "CREATE TABLE pam_transfer_summary(company TEXT NOT NULL,origin_department TEXT NOT NULL,"
+    "destination_department TEXT NOT NULL,queue TEXT NOT NULL CHECK(queue IN('transfers','ready')),"
+    "n INTEGER NOT NULL CHECK(typeof(n)='integer'),updated_at TEXT NOT NULL,"
+    "PRIMARY KEY(company,origin_department,destination_department,queue)) WITHOUT ROWID;"
+    "CREATE TRIGGER pam_route_sum_insert AFTER INSERT ON pam_transfer BEGIN "
+    "INSERT INTO pam_transfer_summary SELECT NEW.company,NEW.department,l.department,q,n,"
+    "strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM pam_location l JOIN "
+    "(SELECT 'transfers' q,(NEW.state='SUBMITTED') n UNION ALL SELECT 'ready',"
+    "(NEW.state IN('APPROVED','FAILED') AND NEW.move_type='PERMANENT')) "
+    "WHERE l.company=NEW.company AND l.s_loc=NEW.to_s_loc AND n<>0 "
+    "ON CONFLICT DO UPDATE SET n=n+excluded.n,updated_at=excluded.updated_at;END;"
+    "CREATE TRIGGER pam_route_sum_update AFTER UPDATE OF state ON pam_transfer "
+    "WHEN OLD.state<>NEW.state BEGIN "
+    "INSERT INTO pam_transfer_summary SELECT NEW.company,NEW.department,l.department,q,n,"
+    "strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM pam_location l JOIN "
+    "(SELECT 'transfers' q,(NEW.state='SUBMITTED')-(OLD.state='SUBMITTED') n "
+    "UNION ALL SELECT 'ready',(NEW.state IN('APPROVED','FAILED') AND "
+    "NEW.move_type='PERMANENT')-(OLD.state IN('APPROVED','FAILED') AND "
+    "OLD.move_type='PERMANENT')) WHERE l.company=NEW.company AND l.s_loc=NEW.to_s_loc AND n<>0 "
+    "ON CONFLICT DO UPDATE SET n=n+excluded.n,updated_at=excluded.updated_at;END;";
+static const char pam_transfer_summary_backfill_sql[] =
+    "INSERT INTO pam_transfer_summary SELECT t.company,t.department,l.department,"
+    "CASE WHEN t.state='SUBMITTED' THEN 'transfers' ELSE 'ready' END,sum(1),"
+    "strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM pam_transfer t JOIN pam_location l ON "
+    "l.company=t.company AND l.s_loc=t.to_s_loc WHERE t.state='SUBMITTED' OR "
+    "(t.state IN('APPROVED','FAILED') AND t.move_type='PERMANENT') GROUP BY 1,2,3,4;";
+
+/* Page figures are stored counters, not correlated counts over the register or batch lines. */
+static const char pam_lookup_summary_schema_sql[] =
+    "CREATE TABLE pam_lookup_summary(company TEXT NOT NULL,department TEXT NOT NULL,"
+    "kind TEXT NOT NULL,raw TEXT NOT NULL,n INTEGER NOT NULL CHECK(typeof(n)='integer'),"
+    "updated_at TEXT NOT NULL,PRIMARY KEY(company,kind,raw,department)) WITHOUT ROWID;"
+    "CREATE TRIGGER pam_lookup_sum_insert AFTER INSERT ON pam_asset BEGIN "
+    "INSERT INTO pam_lookup_summary VALUES(NEW.company,NEW.department,'MANUFACTURER',"
+    "NEW.manufacturer_raw,1,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT DO UPDATE "
+    "SET n=n+1,updated_at=excluded.updated_at;"
+    "INSERT INTO pam_lookup_summary VALUES(NEW.company,NEW.department,'MLOC',"
+    "NEW.m_loc_raw,1,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT DO UPDATE "
+    "SET n=n+1,updated_at=excluded.updated_at;END;";
+static const char pam_lookup_summary_backfill_sql[] =
+    "INSERT INTO pam_lookup_summary SELECT company,department,'MANUFACTURER',manufacturer_raw,"
+    "sum(1),strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM pam_asset GROUP BY 1,2,4;"
+    "INSERT INTO pam_lookup_summary SELECT company,department,'MLOC',m_loc_raw,"
+    "sum(1),strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM pam_asset GROUP BY 1,2,4;";
+static const char pam_batch_summary_schema_sql[] =
+    "CREATE TABLE pam_batch_summary(batch INTEGER NOT NULL REFERENCES pam_batch(id),"
+    "company TEXT NOT NULL,origin_department TEXT NOT NULL,destination_department TEXT NOT NULL,"
+    "status TEXT NOT NULL,n INTEGER NOT NULL CHECK(typeof(n)='integer'),updated_at TEXT NOT NULL,"
+    "PRIMARY KEY(batch,origin_department,destination_department,status)) WITHOUT ROWID;"
+    "CREATE TRIGGER pam_batch_sum_insert AFTER INSERT ON pam_batch_line BEGIN "
+    "INSERT INTO pam_batch_summary SELECT NEW.batch,t.company,t.department,l.department,NEW.status,"
+    "1,strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM pam_transfer t JOIN pam_location l ON "
+    "l.company=t.company AND l.s_loc=t.to_s_loc WHERE t.id=NEW.transfer "
+    "ON CONFLICT DO UPDATE SET n=n+1,updated_at=excluded.updated_at;END;"
+    "CREATE TRIGGER pam_batch_sum_update AFTER UPDATE OF status ON pam_batch_line "
+    "WHEN OLD.status<>NEW.status BEGIN "
+    "INSERT INTO pam_batch_summary SELECT NEW.batch,t.company,t.department,l.department,OLD.status,"
+    "-1,strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM pam_transfer t JOIN pam_location l ON "
+    "l.company=t.company AND l.s_loc=t.to_s_loc WHERE t.id=NEW.transfer "
+    "ON CONFLICT DO UPDATE SET n=n+excluded.n,updated_at=excluded.updated_at;"
+    "INSERT INTO pam_batch_summary SELECT NEW.batch,t.company,t.department,l.department,NEW.status,"
+    "1,strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM pam_transfer t JOIN pam_location l ON "
+    "l.company=t.company AND l.s_loc=t.to_s_loc WHERE t.id=NEW.transfer "
+    "ON CONFLICT DO UPDATE SET n=n+1,updated_at=excluded.updated_at;END;";
+static const char pam_batch_summary_backfill_sql[] =
+    "INSERT INTO pam_batch_summary SELECT b.batch,t.company,t.department,l.department,b.status,"
+    "sum(1),strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM pam_batch_line b JOIN pam_transfer t ON "
+    "t.id=b.transfer JOIN pam_location l ON l.company=t.company AND l.s_loc=t.to_s_loc "
+    "GROUP BY 1,2,3,4,5;";
+
 static const char *const pam_schema_sql[] = {
     "CREATE TABLE pam_department(company TEXT NOT NULL REFERENCES company(code),"
     "code TEXT NOT NULL CHECK(length(code) BETWEEN 1 AND 32),name_en TEXT NOT NULL,"
@@ -184,6 +257,9 @@ static const char *const pam_schema_sql[] = {
     "INSERT INTO pam_summary VALUES(NEW.company,NEW.department,'disposals',CASE WHEN NEW.state "
     "IN('SUBMITTED','APPROVED') THEN 1 ELSE -1 END,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON "
     "CONFLICT DO UPDATE SET n=n+excluded.n,updated_at=excluded.updated_at;END;",
+    pam_transfer_summary_schema_sql,
+    pam_lookup_summary_schema_sql,
+    pam_batch_summary_schema_sql,
     NULL};
 
 /* Incremental pieces for stores that already have the first PAM schema. */

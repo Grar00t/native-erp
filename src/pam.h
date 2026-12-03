@@ -40,6 +40,10 @@ int pam_location_add(Store *s, const char *user, const char *company, const char
 int pam_member_add(Store *s, const char *user, const char *company, const char *department,
                    const char *member, const char *role);
 
+/* Read visibility only: owning department or an actionable transfer's destination department.
+   Returns 1 visible, 0 absent/outside scope, -1 on a database error; does not grant actions. */
+int pam_asset_visible(Store *s, const char *user, const char *company, int64_t asset);
+
 /* One spreadsheet row. Values are stored as entered; data-quality rules raise flags and
    pending lookups. Returns the asset id, or 0 ("DUPLICATE_TAG:<file>:<row>", ...). */
 int64_t pam_import_row(Store *s, const char *user, const char *company, const char *department,

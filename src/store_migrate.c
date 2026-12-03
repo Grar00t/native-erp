@@ -165,10 +165,19 @@ static int install_pam(Store *s) {
 static int install_pam_incremental(Store *s) {
     int member = has_table(s->db, "pam_member");
     int document = has_table(s->db, "pam_document");
-    if (member < 0 || document < 0)
+    int routes = has_table(s->db, "pam_transfer_summary");
+    int lookups = has_table(s->db, "pam_lookup_summary");
+    int batches = has_table(s->db, "pam_batch_summary");
+    if (member < 0 || document < 0 || routes < 0 || lookups < 0 || batches < 0)
         return error(s, sqlite3_errmsg(s->db));
     return (member || (exec(s, pam_member_schema_sql) && exec(s, pam_member_backfill_sql))) &&
-           (document || exec(s, pam_document_schema_sql));
+           (document || exec(s, pam_document_schema_sql)) &&
+           (routes || (exec(s, pam_transfer_summary_schema_sql) &&
+                       exec(s, pam_transfer_summary_backfill_sql))) &&
+           (lookups || (exec(s, pam_lookup_summary_schema_sql) &&
+                        exec(s, pam_lookup_summary_backfill_sql))) &&
+           (batches || (exec(s, pam_batch_summary_schema_sql) &&
+                        exec(s, pam_batch_summary_backfill_sql)));
 }
 static int install_ext(Store *s) {
     for (size_t i = 0; ext_schema_sql[i]; ++i)

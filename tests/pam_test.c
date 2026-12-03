@@ -114,6 +114,13 @@ int main(int argc, char **argv) {
     int64_t a4 = row(&s, "pamadm", 4, "KAIRC001267", "SN-4", "MOLECWLAR DEV", "PO-9", "250",
                      "BASIC SCIENCE", "1.CB.GR.304", "");
     CHECK(a1 > 0 && a2 > 0 && a3 > 0 && a4 > 0);
+    CHECK(pam_asset_visible(&s, "view", "TEST", a1) == 1);
+    CHECK(pam_asset_visible(&s, "view", "OTHER", a1) == 0);
+    CHECK(access_user_add(&s, "admin", "nomember", "") &&
+          access_grant(&s, "admin", "nomember", "TEST", "viewer"));
+    CHECK(pam_asset_visible(&s, "nomember", "TEST", a1) == 0);
+    CHECK(pam_asset_visible(&s, "admin", "TEST", a1) == 0); /* roles alone do not grant membership */
+
     CHECK(!row(&s, "pamadm", 5, "KU080158", "", "X", "", "1", "X", "1.CM.01.380", "") &&
           ERR("DUPLICATE_TAG:environmental.xlsx:1"));
     CHECK(!row(&s, "pamadm", 1, "KU999999", "", "X", "", "1", "X", "1.CM.01.380", "") &&

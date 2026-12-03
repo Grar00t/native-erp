@@ -305,6 +305,16 @@ int pam_member_add(Store *s, const char *user, const char *company, const char *
     return done(s, ok);
 }
 
+int pam_asset_visible(Store *s, const char *user, const char *company, int64_t asset) {
+    return (int)q1(s,
+        "SELECT EXISTS(SELECT 1 FROM pam_asset a WHERE a.id=?1 AND a.company=?2 AND "
+        "EXISTS(SELECT 1 FROM pam_member pm WHERE pm.company=a.company AND pm.user=?3 AND "
+        "(pm.department=a.department OR EXISTS(SELECT 1 FROM pam_transfer t JOIN pam_location "
+        "l ON l.company=t.company AND l.s_loc=t.to_s_loc WHERE t.asset=a.id AND "
+        "t.company=a.company AND t.state IN('SUBMITTED','APPROVED','IN_BATCH','FAILED') "
+        "AND l.department=pm.department))))", "itt", asset, company, user);
+}
+
 /* ---- import (data-quality rules DQ1-DQ8) -------------------------------------------------- */
 static int flag(Store *s, int64_t asset, const char *rule, const char *detail) {
     return qx(s,
@@ -1125,7 +1135,29 @@ static const char reconcile_sql[] =
     "INSERT INTO temp.pam_expected SELECT department,'ready',count(*) FROM pam_transfer WHERE "
     "company=$c AND state IN('APPROVED','FAILED') AND move_type='PERMANENT' GROUP BY 1;"
     "INSERT INTO temp.pam_expected SELECT department,'disposals',count(*) FROM pam_disposal "
-    "WHERE company=$c AND state IN('SUBMITTED','APPROVED') GROUP BY 1;";
+    "WHERE company=$c AND state IN('SUBMITTED','APPROVED') GROUP BY 1;"
+    "CREATE TEMP TABLE IF NOT EXISTS pam_route_expected(origin_department TEXT,"
+    "destination_department TEXT,queue TEXT,n INTEGER,"
+    "PRIMARY KEY(origin_department,destination_department,queue));"
+    "DELETE FROM temp.pam_route_expected;"
+    "INSERT INTO temp.pam_route_expected SELECT t.department,l.department,"
+    "CASE WHEN t.state='SUBMITTED' THEN 'transfers' ELSE 'ready' END,count(*) "
+    "FROM pam_transfer t JOIN pam_location l ON l.company=t.company AND l.s_loc=t.to_s_loc "
+    "WHERE t.company=$c AND (t.state='SUBMITTED' OR (t.state IN('APPROVED','FAILED') "
+    "AND t.move_type='PERMANENT')) GROUP BY 1,2,3;"
+    "CREATE TEMP TABLE IF NOT EXISTS pam_lookup_expected(department TEXT,kind TEXT,raw TEXT,"
+    "n INTEGER,PRIMARY KEY(department,kind,raw));DELETE FROM temp.pam_lookup_expected;"
+    "INSERT INTO temp.pam_lookup_expected SELECT department,'MANUFACTURER',manufacturer_raw,"
+    "count(*) FROM pam_asset WHERE company=$c GROUP BY 1,3;"
+    "INSERT INTO temp.pam_lookup_expected SELECT department,'MLOC',m_loc_raw,count(*) "
+    "FROM pam_asset WHERE company=$c GROUP BY 1,3;"
+    "CREATE TEMP TABLE IF NOT EXISTS pam_batch_expected(batch INTEGER,origin_department TEXT,"
+    "destination_department TEXT,status TEXT,n INTEGER,"
+    "PRIMARY KEY(batch,origin_department,destination_department,status));"
+    "DELETE FROM temp.pam_batch_expected;"
+    "INSERT INTO temp.pam_batch_expected SELECT b.batch,t.department,l.department,b.status,count(*) "
+    "FROM pam_batch_line b JOIN pam_transfer t ON t.id=b.transfer JOIN pam_location l ON "
+    "l.company=t.company AND l.s_loc=t.to_s_loc WHERE t.company=$c GROUP BY 1,2,3,4;";
 
 int pam_summary_reconcile(Store *s, const char *user, const char *company, int64_t *drift) {
     if (!access_require(s, user, company, "pam", "admin", "summary"))
@@ -1154,13 +1186,44 @@ int pam_summary_reconcile(Store *s, const char *user, const char *company, int64
                 "m.company=?1 AND m.department=e.department AND m.queue=e.queue WHERE "
                 "m.n IS NOT e.n)+(SELECT count(*) FROM pam_summary m WHERE m.company=?1 AND "
                 "m.n<>0 AND NOT EXISTS(SELECT 1 FROM temp.pam_expected e WHERE "
-                "e.department=m.department AND e.queue=m.queue))",
+                "e.department=m.department AND e.queue=m.queue))"
+                "+(SELECT count(*) FROM temp.pam_route_expected e LEFT JOIN pam_transfer_summary r "
+                "ON r.company=?1 AND r.origin_department=e.origin_department AND "
+                "r.destination_department=e.destination_department AND r.queue=e.queue "
+                "WHERE r.n IS NOT e.n)+(SELECT count(*) FROM pam_transfer_summary r WHERE "
+                "r.company=?1 AND r.n<>0 AND NOT EXISTS(SELECT 1 FROM temp.pam_route_expected e "
+                "WHERE e.origin_department=r.origin_department AND "
+                "e.destination_department=r.destination_department AND e.queue=r.queue))",
                 "t", company)
            : -1;
+    int64_t additional = n < 0 ? -1 : q1(s,
+        "SELECT (SELECT count(*) FROM temp.pam_lookup_expected e LEFT JOIN pam_lookup_summary r "
+        "ON r.company=?1 AND r.department=e.department AND r.kind=e.kind AND r.raw=e.raw "
+        "WHERE r.n IS NOT e.n)+(SELECT count(*) FROM pam_lookup_summary r WHERE r.company=?1 "
+        "AND r.n<>0 AND NOT EXISTS(SELECT 1 FROM temp.pam_lookup_expected e "
+        "WHERE e.department=r.department AND e.kind=r.kind AND e.raw=r.raw))"
+        "+(SELECT count(*) FROM temp.pam_batch_expected e LEFT JOIN pam_batch_summary r "
+        "ON r.company=?1 AND r.batch=e.batch AND r.origin_department=e.origin_department AND "
+        "r.destination_department=e.destination_department AND r.status=e.status WHERE r.n IS NOT e.n)"
+        "+(SELECT count(*) FROM pam_batch_summary r WHERE r.company=?1 AND r.n<>0 AND "
+        "NOT EXISTS(SELECT 1 FROM temp.pam_batch_expected e WHERE e.batch=r.batch AND "
+        "e.origin_department=r.origin_department AND e.destination_department=r.destination_department "
+        "AND e.status=r.status))", "t", company);
+    if (additional >= 0)
+        n += additional;
     ok =
-        n >= 0 && qx(s, "DELETE FROM pam_summary WHERE company=?1", "t", company) &&
+        n >= 0 && additional >= 0 && qx(s, "DELETE FROM pam_summary WHERE company=?1", "t", company) &&
         qx(s, "INSERT INTO pam_summary SELECT ?1,department,queue,n," NOW " FROM temp.pam_expected",
-           "t", company);
+           "t", company) &&
+        qx(s, "DELETE FROM pam_transfer_summary WHERE company=?1", "t", company) &&
+        qx(s, "INSERT INTO pam_transfer_summary SELECT ?1,origin_department,destination_department,"
+              "queue,n," NOW " FROM temp.pam_route_expected", "t", company) &&
+        qx(s, "DELETE FROM pam_lookup_summary WHERE company=?1", "t", company) &&
+        qx(s, "INSERT INTO pam_lookup_summary SELECT ?1,department,kind,raw,n," NOW
+              " FROM temp.pam_lookup_expected", "t", company) &&
+        qx(s, "DELETE FROM pam_batch_summary WHERE company=?1", "t", company) &&
+        qx(s, "INSERT INTO pam_batch_summary SELECT batch,?1,origin_department,destination_department,"
+              "status,n," NOW " FROM temp.pam_batch_expected", "t", company);
     if (ok) {
         char d[32];
         snprintf(d, sizeof d, "drift=%lld", (long long)n);
