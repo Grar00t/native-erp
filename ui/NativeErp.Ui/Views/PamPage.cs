@@ -2,9 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
-using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Avalonia;
@@ -76,7 +74,7 @@ public sealed partial class MainWindow
     private string _pamWorkspaceAction = "";
 
     public IReadOnlyList<PamRow> PamRows => _pamRows;
-    public Task? PamLoading => _pamLoading is { IsCompleted: false } ? _pamLoading :
+    public Task? PamLoading => _pamDocumentsLoading is { IsCompleted: false } ? _pamDocumentsLoading : _pamLoading is { IsCompleted: false } ? _pamLoading :
         _pamShellLoading is { IsCompleted: false } ? _pamShellLoading : _pamSessionLoading is { IsCompleted: false } ? _pamSessionLoading : _pamActionLoading is { IsCompleted: false } ? _pamActionLoading : _pamLoading ?? _pamShellLoading ?? _pamSessionLoading ?? _pamActionLoading;
     public string PamQueue => _pamQueue;
     public long? PamSelected => _pamSelected;
@@ -147,22 +145,29 @@ public sealed partial class MainWindow
     {
         _pamSelected = id;
         _pamDetail = null;
+        PamDocumentsReset();
         var row = _pamRows.FirstOrDefault(r => r.Id == id);
         if (row == null || !PamHasAsset(row) || _store == null) { Rebuild(); return Task.CompletedTask; }
-        var store = _store; var company = _company; var generation = _pamGeneration;
+        var store = _store; var company = _company; var generation = _pamGeneration; var documentGeneration = _pamDocumentGeneration;
         var direct = _pamQueue == "register" ? id : row.Long("asset"); var tag = row["tag"];
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Task.Run(() =>
         {
             var asset = direct > 0 ? direct : store.PamPage(company, "", "register", tag, 0, 5).Rows.FirstOrDefault(r => r["tag"] == tag)?.Id ?? 0;
-            return asset > 0 ? store.PamAsset(company, asset) : (JsonElement?)null;
+            return asset > 0 ? new PamInspection(asset, store.PamAsset(company, asset), store.PamDocuments(company, asset)) : null;
         }).ContinueWith(t => Dispatcher.UIThread.Post(() =>
         {
             try
             {
-                if (generation != _pamGeneration || _pamSelected != id) return;
+                if (generation != _pamGeneration || _pamSelected != id || company != _company || documentGeneration != _pamDocumentGeneration) return;
                 if (t.IsFaulted) _status = t.Exception!.InnerException!.Message;
-                else _pamDetail = t.Result;
+                else if (t.Result is { } result)
+                {
+                    _pamDetail = result.Detail;
+                    _pamDocumentAsset = result.Asset;
+                    _pamDocumentsPage = result.Documents;
+                    _pamDocuments.AddRange(result.Documents.Rows);
+                }
                 Rebuild();
             }
             finally { done.TrySetResult(); }
@@ -336,36 +341,11 @@ public sealed partial class MainWindow
     public bool PamDecideDisposal(long id, bool approve, string note) => PamWrite(s => s.PamDisposalDecide(_company, id, approve, note));
     public bool PamRemove(long id, string oracleRef) => PamWrite(s => s.PamDisposalRemove(_company, id, oracleRef));
 
-    /// <summary>Copies evidence into the workspace and records only its relative path and digest.</summary>
-    public async Task<bool> PamAttachDocument(long asset, string kind, string sourcePath)
-    {
-        if (_store == null || !File.Exists(sourcePath)) return false;
-        var store = _store; var company = _company; var root = Path.GetDirectoryName(Path.GetFullPath(_path))!;
-        try
-        {
-            await Task.Run(() =>
-            {
-                var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(sourcePath))).ToLowerInvariant();
-                var name = Path.GetFileName(sourcePath);
-                foreach (var c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
-                var file = $"{asset}-{hash[..16]}-{name}";
-                Directory.CreateDirectory(Path.Combine(root, "pam-documents"));
-                File.Copy(sourcePath, Path.Combine(root, "pam-documents", file), true);
-                store.PamDocumentAdd(company, asset, kind, "pam-documents/" + file, hash);
-            });
-        }
-        catch (Exception e) { _status = e.Message; Rebuild(); return false; }
-        _status = "";
-        var selected = _pamSelected;
-        if (selected != null) await PamSelect(selected.Value); else Rebuild();
-        return true;
-    }
-
     private async Task PamPickDocument(long asset, ComboBox kind)
     {
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { AllowMultiple = false, Title = Loc.T("pam.document.add") });
         var source = files.FirstOrDefault()?.TryGetLocalPath();
-        if (source != null) await PamAttachDocument(asset, kind.SelectedItem as string ?? "TRANSFER", source);
+        if (source != null) await PamAttachDocument(asset, kind.SelectedIndex == 1 ? "DISPOSAL" : "TRANSFER", source);
     }
 
     public bool PamOpenSession(string sLoc)
@@ -867,7 +847,7 @@ public sealed partial class MainWindow
     }
 
     // ---- inspector ----------------------------------------------------------------------------
-    private static string Stamp(string iso) => iso.Length >= 16 ? iso[..10] + " " + iso[11..16] : iso;
+    private static string Stamp(string iso) => iso;
 
     private static TextBlock LtrText(string text, double size = 14, string brush = "TextPrimary", FontWeight weight = FontWeight.Normal)
     {
@@ -879,7 +859,7 @@ public sealed partial class MainWindow
     }
     private static Control Pair(string label, string value, bool ltr = false, string? name = null)
     {
-        var v = ltr ? LtrText(value.Length == 0 ? "—" : value) : Text(value.Length == 0 ? "—" : value);
+        var v = ltr ? LtrText(value.Length == 0 ? Loc.T("pam.empty.value") : value) : Text(value.Length == 0 ? Loc.T("pam.empty.value") : value);
         if (name != null) v.Name = name;
         return Stack(Sp(1), Text(label, 11, "TextSecondary", FontWeight.SemiBold), v);
     }
@@ -927,9 +907,6 @@ public sealed partial class MainWindow
             s.Children.Add(Text(Loc.T("detail.none"), 14, "TextSecondary", name: "DetailEmpty"));
             return Card(s, "Inspector");
         }
-        var actions = PamActions(row);
-        if (actions != null) s.Children.Add(actions);
-
         if (_pamDetail is { } d && d.TryGetProperty("asset", out var assets) && assets.GetArrayLength() > 0)
         {
             var a = assets[0];
@@ -937,7 +914,18 @@ public sealed partial class MainWindow
             var tagText = F("tag").Length > 0 ? F("tag") : F("tag_raw");
             var status = F("retired_ref").Length > 0 ? "removed" : F("open_disposal") == "1" ? "disposal" :
                 F("open_transfer") == "1" ? "transfer" : F("open_flags") != "0" && F("open_flags").Length > 0 ? "quality" : "active";
-            s.Children.Add(Row(Sp(2), LtrText(tagText, 18, "TextPrimary", FontWeight.SemiBold), StatusChip(status)));
+            var heading = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Name = "AssetHeading" };
+            var tag = LtrText(tagText, 18, "TextPrimary", FontWeight.SemiBold);
+            tag.TextWrapping = TextWrapping.NoWrap;
+            tag.TextTrimming = TextTrimming.CharacterEllipsis;
+            tag.VerticalAlignment = VerticalAlignment.Center;
+            ToolTip.SetTip(tag, tagText);
+            var chipStatus = StatusChip(status);
+            chipStatus.Margin = new Thickness(Sp(2), 0, 0, 0);
+            Grid.SetColumn(chipStatus, 1);
+            heading.Children.Add(tag);
+            heading.Children.Add(chipStatus);
+            s.Children.Add(heading);
             s.Children.Add(Text(F("description"), 14, "TextSecondary"));
             var tabs = new WrapPanel { Name = "InspectorTabs" };
             foreach (var tab in new[] { "details", "custody", "transfers", "activity", "documents" })
@@ -953,81 +941,98 @@ public sealed partial class MainWindow
             s.Children.Add(tabs);
             switch (_pamInspectorTab)
             {
-                case "custody": s.Children.Add(PamHistory(d, "custody", r => $"{r("from_s_loc")} → {r("to_s_loc")}", r => $"{r("oracle_ref")} · {r("recorded_at")}", "pam.none.custody")); break;
-                case "transfers": s.Children.Add(PamHistory(d, "transfers", r => $"{r("from_s_loc")} → {r("to_s_loc")}", r => $"{Loc.T("pam.v." + r("state"))} · {Loc.T("pam.v." + r("move_type"))} · {r("requested_by")}", "pam.none.transfers")); break;
-                case "activity": s.Children.Add(PamHistory(d, "activity", r => r("action"), r => r("stamp"), "pam.none.activity")); break;
-                case "documents": s.Children.Add(PamDocuments(d, a)); break;
+                case "custody": s.Children.Add(PamHistory(d, "custody")); break;
+                case "transfers": s.Children.Add(PamHistory(d, "transfers")); break;
+                case "activity": s.Children.Add(PamHistory(d, "activity")); break;
+                case "documents": s.Children.Add(PamDocuments(a)); break;
                 default:
-                    // Register fields in spreadsheet order; reviewed values beside the as-entered ones.
-                    s.Children.Add(Pair("TAG", F("tag").Length > 0 ? F("tag") : F("tag_raw"), true));
-                    s.Children.Add(Pair("STOCK NO", F("stock_no"), true));
-                    s.Children.Add(Pair("HR", F("hr"), true));
-                    s.Children.Add(Pair("SERIAL #", F("serial_raw") + (F("serial_reason").Length > 0 ? " · " + F("serial_reason") : ""), true));
-                    s.Children.Add(Pair("MANUFACTURER", F("manufacturer_raw") + (F("manufacturer_reviewed").Length > 0 ? " → " + F("manufacturer_reviewed") : ""), true));
-                    s.Children.Add(Pair("CC", F("cc"), true));
-                    s.Children.Add(Pair("P.O.", F("po"), true));
-                    s.Children.Add(Pair("COST", F("cost_raw") + (F("cost_halalas").Length > 0 ? " · SAR " + Money.Format(F("cost_halalas")) : ""), true));
-                    s.Children.Add(Pair("M/LOC", F("m_loc_raw") + (F("m_loc_reviewed").Length > 0 ? " → " + F("m_loc_reviewed") : ""), true));
-                    s.Children.Add(Pair("S/LOC", F("s_loc_raw") == F("s_loc") ? F("s_loc") : F("s_loc_raw") + " → " + F("s_loc"), true));
-                    s.Children.Add(Pair("DATE RECEIVED", F("date_received_raw") + (F("date_received").Length > 0 ? " · " + F("date_received") : ""), true));
-                    s.Children.Add(Pair("DATE", F("date_raw") + (F("date").Length > 0 ? " · " + F("date") : ""), true));
-                    s.Children.Add(Pair("CAT", F("cat"), true));
-                    s.Children.Add(Pair("MONTH", F("month") + (F("month").Length > 0 ? " · " + Loc.T("pam.undocumented") : ""), true));
-                    s.Children.Add(Pair("REMARKS", F("remarks") + (F("remarks").Length > 0 ? " · " + Loc.T("pam.undocumented") : ""), true));
-                    s.Children.Add(Pair(Loc.T("pam.source"), $"{F("source_file")} · {F("source_row")}", true));
+                    void FieldValue(string key, string raw, string reviewed = "", string reviewedKey = "pam.field.reviewed")
+                    {
+                        s.Children.Add(Pair(Loc.T(key), raw, true));
+                        if (reviewed.Length > 0) s.Children.Add(Pair(Loc.T(reviewedKey), reviewed, true));
+                    }
+                    FieldValue("pam.field.tag", tagText);
+                    FieldValue("pam.field.stock", F("stock_no"));
+                    FieldValue("pam.field.hr", F("hr"));
+                    FieldValue("pam.field.serial", F("serial_raw"), F("serial_reason"), "pam.field.serialreason");
+                    FieldValue("pam.field.manufacturer", F("manufacturer_raw"), F("manufacturer_reviewed"));
+                    FieldValue("pam.field.cc", F("cc"));
+                    FieldValue("pam.field.po", F("po"));
+                    FieldValue("pam.field.cost", F("cost_raw"), F("cost_halalas").Length > 0 ? Money.Format(F("cost_halalas")) : "", "pam.field.costsar");
+                    FieldValue("pam.field.mloc", F("m_loc_raw"), F("m_loc_reviewed"));
+                    FieldValue("pam.field.sloc", F("s_loc_raw"), F("s_loc_raw") != F("s_loc") ? F("s_loc") : "");
+                    FieldValue("pam.field.received", F("date_received_raw"), F("date_received"));
+                    FieldValue("pam.field.date", F("date_raw"), F("date"));
+                    FieldValue("pam.field.category", F("cat"));
+                    FieldValue("pam.field.month", F("month"));
+                    if (F("month").Length > 0) s.Children.Add(Text(Loc.T("pam.undocumented"), 11, "TextSecondary"));
+                    FieldValue("pam.field.remarks", F("remarks"));
+                    if (F("remarks").Length > 0) s.Children.Add(Text(Loc.T("pam.undocumented"), 11, "TextSecondary"));
+                    FieldValue("pam.field.source", F("source_file"));
+                    FieldValue("pam.field.row", F("source_row"));
                     break;
             }
         }
         else if (PamHasAsset(row))
             s.Children.Add(Text(Loc.T("records.loading"), 14, "TextSecondary"));
+        var actions = PamActions(row);
+        if (actions != null) s.Children.Add(actions);
         return Card(s, "Inspector");
     }
 
-    private static Control PamHistory(JsonElement d, string part, Func<Func<string, string>, string> title, Func<Func<string, string>, string> sub, string emptyKey)
+    private static Control PamHistory(JsonElement detail, string part)
     {
-        var s = Stack(Sp(2));
-        if (!d.TryGetProperty(part, out var arr) || arr.GetArrayLength() == 0) { s.Children.Add(Text(Loc.T(emptyKey), 14, "TextSecondary")); return s; }
-        foreach (var e in arr.EnumerateArray())
+        var history = Stack(Sp(2));
+        if (!detail.TryGetProperty(part, out var rows) || rows.GetArrayLength() == 0)
         {
-            string R(string n) => e.TryGetProperty(n, out var v) && v.ValueKind != JsonValueKind.Null ? (v.ValueKind == JsonValueKind.String ? v.GetString()! : v.GetRawText()) : "";
-            s.Children.Add(new Border
-            {
-                Child = Stack(Sp(1), LtrText(title(R), 14, "TextPrimary", FontWeight.SemiBold), LtrText(sub(R), 11, "TextSecondary")),
-                Padding = new Thickness(0, Sp(2)), BorderThickness = new Thickness(0, 1, 0, 0),
-            }.Brush(Border.BorderBrushProperty, "Border"));
+            history.Children.Add(Text(Loc.T("pam.none." + part), 14, "TextSecondary"));
+            return history;
         }
-        return s;
+        foreach (var row in rows.EnumerateArray())
+        {
+            string Value(string name) => row.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null
+                ? (value.ValueKind == JsonValueKind.String ? value.GetString()! : value.GetRawText()) : "";
+            var body = Stack(Sp(2));
+            void Record(string key, string field) => body.Children.Add(Pair(Loc.T(key), Value(field), true));
+            if (part == "activity")
+            {
+                Record("pam.history.action", "action");
+                Record("pam.history.recorded", "stamp");
+            }
+            else
+            {
+                Record("pam.col.from", "from_s_loc");
+                Record("pam.col.to", "to_s_loc");
+                if (part == "custody")
+                {
+                    Record("pam.history.reference", "oracle_ref");
+                    Record("pam.history.recorded", "recorded_at");
+                }
+                else
+                {
+                    body.Children.Add(HistoryStatus(Value("state")));
+                    body.Children.Add(Pair(Loc.T("pam.col.move"), Loc.T("pam.v." + Value("move_type"))));
+                    Record("pam.history.requestedby", "requested_by");
+                    Record("pam.history.requestedat", "requested_at");
+                }
+            }
+            history.Children.Add(new Border { Child = body, Padding = new Thickness(0, Sp(2)), BorderThickness = new Thickness(0, 1, 0, 0) }
+                .Brush(Border.BorderBrushProperty, "Border"));
+        }
+        return history;
     }
 
-    private Control PamDocuments(JsonElement detail, JsonElement asset)
+    private static Control HistoryStatus(string state)
     {
-        var s = Stack(Sp(2));
-        s.Name = "DocumentsTab";
-        var assetId = asset.TryGetProperty("id", out var idValue) && idValue.ValueKind == JsonValueKind.Number ? idValue.GetInt64() : 0;
-        var kind = new ComboBox { Name = "DocumentKind", ItemsSource = new[] { "TRANSFER", "DISPOSAL" }, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch, FlowDirection = FlowDirection.LeftToRight };
-        var add = Button(Loc.T("pam.document.add"), "secondary", "AddDocument");
-        add.HorizontalAlignment = HorizontalAlignment.Stretch;
-        add.Click += async (_, _) => await PamPickDocument(assetId, kind);
-        s.Children.Add(Stack(Sp(1), Text(Loc.T("pam.document.kind"), 11, "TextSecondary", FontWeight.SemiBold), kind, Gate(add, Can("pam.request"), "reason.role")));
-        if (!detail.TryGetProperty("documents", out var docs) || docs.GetArrayLength() == 0)
+        var (icon, token) = state switch
         {
-            s.Children.Add(Text(Loc.T("pam.none.documents"), 14, "TextSecondary"));
-            return s;
-        }
-        foreach (var e in docs.EnumerateArray())
-        {
-            string R(string n) => e.TryGetProperty(n, out var v) && v.ValueKind != JsonValueKind.Null ? (v.ValueKind == JsonValueKind.String ? v.GetString()! : v.GetRawText()) : "";
-            var body = Stack(Sp(2),
-                Row(Sp(1), Glyph("documents"), Text(Loc.T("pam.document.kind." + R("kind")), 14, "TextPrimary", FontWeight.SemiBold)),
-                Pair(Loc.T("pam.document.path"), R("path"), true, "DocumentPath"),
-                Pair(Loc.T("pam.document.digest"), R("sha256"), true),
-                Pair(Loc.T("pam.document.added"), R("added_by") + " · " + Stamp(R("added_at")), true));
-            s.Children.Add(new Border
-            {
-                Child = body, Padding = new Thickness(0, Sp(2)), BorderThickness = new Thickness(0, 1, 0, 0),
-            }.Brush(Border.BorderBrushProperty, "Border"));
-        }
-        return s;
+            "APPROVED" or "POSTED" or "COMPLETED" => ("success", "Success"),
+            "FAILED" or "REJECTED" => ("danger", "Danger"),
+            "PENDING" or "SUBMITTED" => ("warning", "Warning"),
+            _ => ("info", "Info"),
+        };
+        return new Border { Child = Row(Sp(1), Glyph(icon, token), Text(Loc.T("pam.v." + state), 11, token)) }
+            .Brush(Border.BackgroundProperty, "Surface");
     }
 
     /// <summary>A text input; identifiers, dates and amounts are typed left to right in both languages.</summary>

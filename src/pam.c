@@ -1092,18 +1092,42 @@ static int sha256_hex(const char *v) {
     return 1;
 }
 
+int pam_document_validate(Store *s, const char *user, const char *company, int64_t asset,
+                          const char *kind) {
+    if (!access_require(s, user, company, "pam", "request", "document"))
+        return 0;
+    if (!filled(kind) || (strcmp(kind, "TRANSFER") && strcmp(kind, "DISPOSAL")) || asset <= 0)
+        return fail(s, "INVALID_DOCUMENT");
+    int visible = pam_asset_visible(s, user, company, asset);
+    if (visible < 0)
+        return 0;
+    return visible == 1 || fail(s, "UNKNOWN_ASSET");
+}
+
+/* Evidence references name one file below the workspace evidence directory on every platform. */
+static int document_path(const char *path) {
+    static const char prefix[] = "pam-documents/";
+    if (!path || strncmp(path, prefix, sizeof prefix - 1))
+        return 0;
+    const char *name = path + sizeof prefix - 1;
+    if (!*name || !strcmp(name, ".") || !strcmp(name, ".."))
+        return 0;
+    for (const unsigned char *p = (const unsigned char *)name; *p; ++p)
+        if (*p < 32 || *p == 127 || *p == '/' || *p == '\\' || *p == ':')
+            return 0;
+    return 1;
+}
+
 int64_t pam_document_add(Store *s, const char *user, const char *company, int64_t asset,
                          const char *kind, const char *path, const char *sha256) {
-    if (!access_require(s, user, company, "pam", "request", path))
+    if (!pam_document_validate(s, user, company, asset, kind))
         return 0;
-    if ((!filled(kind) || (strcmp(kind, "TRANSFER") && strcmp(kind, "DISPOSAL"))) ||
-        !filled(path) || !sha256_hex(sha256) || asset <= 0)
+    if (!document_path(path) || !sha256_hex(sha256))
         return fail(s, "INVALID_DOCUMENT"), 0;
     if (!store_begin(s))
         return 0;
-    int64_t found = q1(s, "SELECT count(*) FROM pam_asset WHERE id=?1 AND company=?2", "it",
-                       asset, company);
-    int ok = found == 1 || (found == 0 && fail(s, "UNKNOWN_ASSET"));
+    /* Recheck inside the write transaction: membership may change after the file-copy preflight. */
+    int ok = pam_document_validate(s, user, company, asset, kind);
     ok = ok && qx(s,
                   "INSERT INTO pam_document(asset,kind,path,sha256,added_by,added_at) "
                   "VALUES(?1,?2,?3,?4,?5," NOW ")",

@@ -233,6 +233,10 @@ ERP_API int erp_pam_disposal_remove(Store *s, const char *user, const char *comp
                                     const char *oracle_ref) {
     return pam_disposal_remove(s, user, company, id, oracle_ref);
 }
+ERP_API int erp_pam_document_validate(Store *s, const char *user, const char *company,
+                                      int64_t asset, const char *kind) {
+    return pam_document_validate(s, user, company, asset, kind);
+}
 ERP_API int erp_pam_document_add(Store *s, const char *user, const char *company, int64_t asset,
                                  const char *kind, const char *path, const char *sha256,
                                  int64_t *document) {
@@ -484,6 +488,54 @@ ERP_API char *erp_pam_page(Store *s, const char *user, const char *company, cons
     return finish(&j);
 }
 
+/* Document metadata is read by asset and rowid; the caller owns the returned JSON as usual. */
+ERP_API char *erp_pam_documents(Store *s, const char *user, const char *company, int64_t asset,
+                                 int64_t after, int limit) {
+    if (!view(s, user, company))
+        return NULL;
+    int visible = pam_asset_visible(s, user, company, asset);
+    if (visible != 1) {
+        if (!visible)
+            snprintf(s->error, sizeof s->error, "UNKNOWN_ASSET");
+        return NULL;
+    }
+    if (after < 0 || limit < 1 || limit > 100) {
+        snprintf(s->error, sizeof s->error, "INVALID_PAGE");
+        return NULL;
+    }
+    sqlite3_stmt *p = prepare(s,
+        "SELECT rowid id,kind,path,sha256,added_by,added_at FROM pam_document "
+        "WHERE asset=?1 AND rowid>?2 ORDER BY rowid LIMIT ?3",
+        "iii", asset, after, (int64_t)limit + 1);
+    if (!p)
+        return NULL;
+    Json j = {0};
+    raw(&j, "{\"rows\":[");
+    int rc = SQLITE_DONE, n = 0;
+    int64_t last = 0;
+    while (n < limit && (rc = sqlite3_step(p)) == SQLITE_ROW) {
+        if (n++)
+            raw(&j, ",");
+        emit_row(&j, p);
+        last = sqlite3_column_int64(p, 0);
+    }
+    int more = 0;
+    if (n == limit) {
+        rc = sqlite3_step(p);
+        more = rc == SQLITE_ROW;
+    }
+    if (rc != SQLITE_DONE && rc != SQLITE_ROW) {
+        snprintf(s->error, sizeof s->error, "%s", sqlite3_errmsg(s->db));
+        j.failed = 1;
+    }
+    sqlite3_finalize(p);
+    if (more)
+        fmt(&j, "],\"next\":%lld}", (long long)last);
+    else
+        raw(&j, "],\"next\":null}");
+    return finish(&j);
+}
+
 /* The inspector: asset, open and resolved flags, custody history, transfers, activity. */
 ERP_API char *erp_pam_asset(Store *s, const char *user, const char *company, int64_t id) {
     if (!view(s, user, company))
@@ -514,7 +566,7 @@ ERP_API char *erp_pam_asset(Store *s, const char *user, const char *company, int
         {"transfers", "SELECT id,from_s_loc,to_s_loc,move_type,state,requested_by,requested_at "
                       "FROM pam_transfer WHERE asset=?1 AND company=?2 ORDER BY id"},
         {"documents", "SELECT rowid id,kind,path,sha256,added_by,added_at FROM pam_document WHERE "
-                      "asset=?1 AND ?2=?2 AND EXISTS(SELECT 1 FROM pam_asset a WHERE a.id=?1 AND a.company=?2) ORDER BY rowid"},
+                      "asset=?1 AND ?2=?2 AND EXISTS(SELECT 1 FROM pam_asset a WHERE a.id=?1 AND a.company=?2) ORDER BY rowid LIMIT 50"},
         {"activity",
          "SELECT e.id,e.stamp,e.action,e.data FROM event e JOIN pam_asset a ON a.id=?1 AND "
          "a.company=?2 WHERE e.company=?2 AND (e.ref=a.tag OR e.ref='ASSET-'||a.id OR e.ref IN("

@@ -98,6 +98,8 @@ int pam_disposal_remove(Store *s, const char *user, const char *company, int64_t
                         const char *oracle_ref);
 
 /* Evidence files stay in the workspace; the register stores only their metadata and digest. */
+int pam_document_validate(Store *s, const char *user, const char *company, int64_t asset,
+                          const char *kind);
 int64_t pam_document_add(Store *s, const char *user, const char *company, int64_t asset,
                          const char *kind, const char *path, const char *sha256);
 

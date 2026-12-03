@@ -253,6 +253,18 @@ int main(int argc, char **argv) {
           ERR("DENIED:pam.request"));
     CHECK(!pam_document_add(&s, "custa", "TEST", a1, "TRANSFER", "pam-documents/test.txt", "bad") &&
           ERR("INVALID_DOCUMENT"));
+    CHECK(pam_document_validate(&s, "custa", "TEST", a1, "TRANSFER"));
+    CHECK(!pam_document_validate(&s, "view", "TEST", a1, "TRANSFER") && ERR("DENIED:pam.request"));
+    CHECK(!pam_document_validate(&s, "custa", "TEST", a1, "OTHER") && ERR("INVALID_DOCUMENT"));
+    CHECK(!pam_document_validate(&s, "custa", "TEST", INT64_MAX, "TRANSFER") && ERR("UNKNOWN_ASSET"));
+    const char *invalid_document_paths[] = {
+        "/tmp/evidence.txt", "../evidence.txt", "pam-documents/../evidence.txt",
+        "pam-documents/sub/evidence.txt", "pam-documents\\evidence.txt", "pam-documents/",
+        "pam-documents/.", "pam-documents/..", "pam-documents/C:evidence.txt", "pam-documents/bad\n.txt"
+    };
+    for (size_t i = 0; i < sizeof invalid_document_paths / sizeof *invalid_document_paths; ++i)
+        CHECK(!pam_document_add(&s, "custa", "TEST", a1, "TRANSFER", invalid_document_paths[i], digest) &&
+              ERR("INVALID_DOCUMENT"));
     int64_t doc = pam_document_add(&s, "custa", "TEST", a1, "TRANSFER", "pam-documents/test.txt", digest);
     CHECK(doc > 0);
     CHECK(scalar(&s, "SELECT count(*) FROM pam_document WHERE asset=1 AND kind='TRANSFER'") == 1);
