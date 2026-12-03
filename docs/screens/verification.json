@@ -5,8 +5,8 @@
   "branch": "feature/pam-workspaces-t1-t5",
   "requested_ancestor": "1c302761dcca0647814451ae482a8fb2cb06f2cf",
   "actual_base": "eebace4b2f160e677724b0c54d24f17e629a29a6",
-  "verified_source_commit": "b8b273e2519b37f6db834ff578a0be63d3471c65",
-  "recorded_at": "2026-12-03T23:01:46+03:00",
+  "verified_source_commit": "b98bd5e7c8df4ece58eb68095ba9b7a1dc05e644",
+  "recorded_at": "2026-12-03T23:16:20+03:00",
   "task_results": [
     {
       "task": "T1",
@@ -104,9 +104,9 @@
       "ar-light",
       "ar-dark"
     ],
-    "source_commit": "b8b273e2519b37f6db834ff578a0be63d3471c65",
-    "manifest_sha256": "e6bf141456cf7cae1a8dc6bd9136874dcc8c48792c01c66497127cc4ba9e1c01",
-    "trx_sha256": "37e39cae67222f37840e1e658c789f3be89ea7838d6be340a4809bfd40a8b39a",
+    "source_commit": "b98bd5e7c8df4ece58eb68095ba9b7a1dc05e644",
+    "manifest_sha256": "b9fffe62ecbd0a9fc23d6e1357072524d66953857262ed38882d0b679b2b9d47",
+    "trx_sha256": "014cf6c41d9c1beebcf8a3803e91244132e365ee171a84a66b360e57b33ff87f",
     "checks": [
       "text contrast 4.5:1, or 3:1 at font size >=18",
       "text bounds and TextLayout fit; collapsed text has tooltip",
@@ -116,7 +116,7 @@
   },
   "native_pam_checks": {
     "pam_business_checks_passed": 167,
-    "pam_abi_checks_passed": 149
+    "pam_abi_checks_passed": 157
   },
   "changed_source_files": [
     "CMakeLists.txt",
@@ -152,7 +152,7 @@
   "source_patch": {
     "file": "native-erp-pam-source.patch",
     "base_commit": "eebace4b2f160e677724b0c54d24f17e629a29a6",
-    "sha256": "67758ff6f88309a0b5c433050995e271c55f1111cec7fccf1b73d6a7182cde5f"
+    "sha256": "a2129c68578cf37dfc551235ab5a9680934c8ad3bf7e33d1ba7951427970cf1b"
   },
   "scope": {
     "completed": "Original Assets (Property and Asset Management) T1-T5 improvements and regressions",
@@ -174,5 +174,25 @@
     "destination": "https://github.com/Grar00t/native-erp.git",
     "branch": "feature/pam-workspaces-t1-t5",
     "reason": "Automatic approval review rejected the push because disclosure of this source/evidence payload to that external destination was not explicitly authorized."
+  },
+  "post_task_correction": {
+    "commit": "b98bd5e7c8df4ece58eb68095ba9b7a1dc05e644",
+    "change": "Use EXISTS for inspector open_flags presence, eliminating the final COUNT(*) query in pam_api.c. Existing in-repo UI consumes this field as a presence bit; counts remain in summaries/flag rows.",
+    "ctest_passed": 19,
+    "documentation_passed": 2,
+    "dotnet_passed": 94,
+    "dotnet_failed": 0,
+    "dotnet_skipped": 0,
+    "evidence_sha256": {
+      "final-flags-build.log": "8efa2c47b7c301f79e77900f029aea322834cfacb45d7786b6df54bac213dc6b",
+      "final-flags-ctest.log": "52aadb2d360c8c943b39f243b889b01a482b92eee4189514ddb265903402fe28",
+      "final-flags-doc-gates.log": "8ba36482390a7a21da57b1a52e531b4f48efa94b350af436d7d06d6ac9364587",
+      "final-flags-dotnet.log": "d5c73f193a44c2c95e905e71a2b4541b6b8f89b25cf1e7eb7882fc5e349b69a1",
+      "final-flags.trx": "0ebea86123056c7bf1aece7e1dd50d0ccbd8aa9bcf5c435a087d99da3eeddb1d"
+    },
+    "history_note": "Saved as a separate corrective commit after automatic approval review rejected resetting the existing commit sequence."
+  },
+  "source_checks": {
+    "count_star_occurrences_in_pam_api_c": 0
   }
 }
