@@ -79,6 +79,13 @@ static int counter_only(void *unused, int action, const char *table, const char 
         return SQLITE_DENY;
     return SQLITE_OK;
 }
+/* Inspector status asks whether flags exist; it must not aggregate records on opening. */
+static int no_count(void *unused, int action, const char *table, const char *function,
+                     const char *database, const char *trigger) {
+    (void)unused; (void)table; (void)database; (void)trigger;
+    return action == SQLITE_FUNCTION && function && !strcmp(function, "count")
+        ? SQLITE_DENY : SQLITE_OK;
+}
 static int64_t asset(Store *s, const char *dept, int64_t row, const char *tag,
                      const char *loc, const char *maker) {
     const char *f[PAM_FIELDS] = { tag, "", "Recorded equipment", "", "serial", maker, "",
@@ -144,6 +151,10 @@ int main(int argc, char **argv) {
     CHECK(json_number(&s, page(&s, "outsider", "", "lookups"), "$.rows", 1, 0));
     CHECK(json_number(&s, page(&s, "reader", "", "lookups"), "$.rows", 1, 2));
     CHECK(json_number(&s, page(&s, "reader", "C", "lookups"), "$.rows", 1, 0));
+
+    CHECK(sqlite3_set_authorizer(s.db, no_count, NULL) == SQLITE_OK);
+    CHECK(json_number(&s, erp_pam_asset(&s, "reader", "ABI", a), "$.asset[0].open_flags", 0, 0));
+    CHECK(sqlite3_set_authorizer(s.db, NULL, NULL) == SQLITE_OK);
 
     /* Explicit destination-department filters preserve cross-department approval access. */
     int64_t transfer = pam_transfer_create(&s, "admin", "ABI", "TAG-A", "1.BB.01.001",
@@ -291,6 +302,13 @@ int main(int argc, char **argv) {
                       "$.rows", 1, 100));
     CHECK(json_number(&s, erp_pam_page(&s, "reader", "ABI", "", "register", "", 0, 500),
                       "$.rows", 1, 500));
+    /* Two genuine import flags still produce one presence bit for the inspector chip. */
+    int64_t flagged = asset(&s, "A", 506, "N/A", "1.AA.01. 001", "Visible maker");
+    CHECK(flagged > 0);
+    CHECK(sqlite3_set_authorizer(s.db, no_count, NULL) == SQLITE_OK);
+    CHECK(json_number(&s, erp_pam_asset(&s, "reader", "ABI", flagged), "$.flags", 1, 2));
+    CHECK(json_number(&s, erp_pam_asset(&s, "reader", "ABI", flagged), "$.asset[0].open_flags", 0, 1));
+    CHECK(sqlite3_set_authorizer(s.db, NULL, NULL) == SQLITE_OK);
     CHECK(audit_verify(&s, NULL));
     store_close(&s);
     CHECK(recovery_verify(path, &counts) == REC_OK);

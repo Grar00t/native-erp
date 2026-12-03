@@ -562,7 +562,7 @@ ERP_API char *erp_pam_asset(Store *s, const char *user, const char *company, int
          "a.department,a.source_file,a.source_row,a.retired_ref,EXISTS(SELECT 1 FROM pam_transfer "
          "t WHERE t.asset=a.id AND t.state IN('SUBMITTED','APPROVED','IN_BATCH')) open_transfer,"
          "EXISTS(SELECT 1 FROM pam_disposal d WHERE d.asset=a.id AND d.state IN('SUBMITTED',"
-         "'APPROVED')) open_disposal,(SELECT count(*) FROM pam_flag f WHERE f.asset=a.id AND "
+         "'APPROVED')) open_disposal,EXISTS(SELECT 1 FROM pam_flag f WHERE f.asset=a.id AND "
          "f.state='OPEN') open_flags FROM pam_asset a WHERE a.id=?1 AND a.company=?2"},
         {"flags", "SELECT asset,rule,detail,state,decision,resolved_by,resolved_at FROM pam_flag "
                   "WHERE asset=?1 AND company=?2 ORDER BY rule"},
