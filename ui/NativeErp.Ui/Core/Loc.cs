@@ -159,6 +159,7 @@ public static class Loc
         ["pam.queue.workspace"] = ("Members and locations", "الأعضاء والمواقع"),
         ["pam.queue.session"] = ("Inventory session", "جلسة الجرد"),
         ["pam.queue.exceptions"] = ("Exceptions", "الاستثناءات"),
+        ["pam.queue.awaiting"] = ("Awaiting approval", "بانتظار الاعتماد"),
         ["pam.queue.approvals"] = ("Awaiting my approval", "بانتظار اعتمادي"),
         ["pam.queue.transfers"] = ("Open requests", "الطلبات المفتوحة"),
         ["pam.queue.ready"] = ("Ready to post", "جاهزة للترحيل"),

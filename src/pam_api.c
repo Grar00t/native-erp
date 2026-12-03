@@ -316,7 +316,7 @@ ERP_API char *erp_pam_exception_age(Store *s, const char *user, const char *comp
     return array(s, prepare(s,
                             "SELECT CASE WHEN CAST(julianday('now')-julianday(scanned_at) AS "
                             "INTEGER)<=7 THEN '0-7' WHEN CAST(julianday('now')-julianday(scanned_at) "
-                            "AS INTEGER)<=30 THEN '8-30' ELSE '>30' END bucket,count(*) n FROM "
+                            "AS INTEGER)<=30 THEN '8-30' ELSE '>30' END bucket,sum(1) n FROM "
                             "pam_exception e WHERE e.company=?1 AND (?2='' OR e.department=?2) AND "
                             "e.state IN('OPEN','VERIFYING') AND EXISTS(SELECT 1 FROM pam_member pm "
                             "WHERE pm.company=?1 AND pm.user=?3 AND pm.department=e.department) "
@@ -331,6 +331,11 @@ ERP_API char *erp_pam_oldest_exceptions(Store *s, const char *user, const char *
                                         int64_t after_id, int64_t limit) {
     if (!view(s, user, company))
         return NULL;
+    /* A negative SQLite LIMIT means unlimited. Keep every caller on a bounded page. */
+    if (limit < 1)
+        limit = 5;
+    if (limit > 100)
+        limit = 100;
     return array(s, prepare(s,
                             "SELECT e.id,e.kind,e.tag,a.description,e.oracle_s_loc,e.scanned_s_loc,"
                             "e.scanned_at,CAST(julianday('now')-julianday(e.scanned_at) AS INTEGER) "

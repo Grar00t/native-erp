@@ -175,8 +175,9 @@ public sealed partial class ErpStore
         => PamSummaryRows(company, department).ToDictionary(r => r["queue"], r => r.Long("n"));
     public IReadOnlyList<PamRow> PamExceptionAge(string company, string department)
         => Rows(JsonDocument.Parse(Read(h => Native.erp_pam_exception_age(h, User, company, department))).RootElement);
-    public IReadOnlyList<PamRow> PamOldestExceptions(string company, string department, int limit = 5)
-        => Rows(JsonDocument.Parse(Read(h => Native.erp_pam_oldest_exceptions(h, User, company, department, "", 0, limit))).RootElement);
+    public IReadOnlyList<PamRow> PamOldestExceptions(string company, string department, int limit = 5,
+                                                    string afterStamp = "", long afterId = 0)
+        => Rows(JsonDocument.Parse(Read(h => Native.erp_pam_oldest_exceptions(h, User, company, department, afterStamp, afterId, limit))).RootElement);
     public PamPage PamPage(string company, string department, string queue, string term, long after, int limit)
     {
         var root = JsonDocument.Parse(Read(h => Native.erp_pam_page(h, User, company, department, queue, term, after, limit))).RootElement;

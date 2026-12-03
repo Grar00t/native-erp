@@ -34,7 +34,7 @@ public sealed partial class MainWindow
         ("overview", new[] { "overview" }),
         ("workspace", new[] { "workspace" }),
         ("inventory", new[] { "session", "exceptions" }),
-        ("transfers", new[] { "approvals", "transfers", "ready", "batches" }),
+        ("transfers", new[] { "awaiting", "approvals", "transfers", "ready", "batches" }),
         ("acquisition", new[] { "flags", "lookups" }),
         ("disposal", new[] { "disposals" }),
         ("register", new[] { "register" }),
@@ -65,8 +65,14 @@ public sealed partial class MainWindow
     private string _pamInspectorTab = "details";
     private sealed record PamShellData(IReadOnlyList<PamDepartment> Departments, IReadOnlyList<PamRow> Locations,
                                        IReadOnlyList<PamRow> Members, IReadOnlyDictionary<string, long> AllCounts,
-                                       IReadOnlyDictionary<string, IReadOnlyDictionary<string, long>> DepartmentCounts,
-                                       IReadOnlyList<PamRow> AgeBuckets, IReadOnlyList<PamRow> OldestExceptions, string UpdatedAt);
+                                       IReadOnlyDictionary<string, IReadOnlyDictionary<string, long>> DepartmentCounts);
+    private sealed record PamOverviewData(IReadOnlyDictionary<string, long> Counts,
+                                           IReadOnlyList<PamRow> AgeBuckets,
+                                           IReadOnlyList<PamRow> OldestExceptions, string UpdatedAt);
+    private PamOverviewData? _pamOverview;
+    private Task? _pamOverviewLoading;
+    private (string Company, string Department)? _pamOverviewScope;
+    private int _pamOverviewGeneration;
     private PamShellData? _pamShell;
     private Task? _pamShellLoading;
     private int _pamShellGeneration;
@@ -75,14 +81,16 @@ public sealed partial class MainWindow
 
     public IReadOnlyList<PamRow> PamRows => _pamRows;
     public Task? PamLoading => _pamDocumentsLoading is { IsCompleted: false } ? _pamDocumentsLoading : _pamLoading is { IsCompleted: false } ? _pamLoading :
-        _pamShellLoading is { IsCompleted: false } ? _pamShellLoading : _pamSessionLoading is { IsCompleted: false } ? _pamSessionLoading : _pamActionLoading is { IsCompleted: false } ? _pamActionLoading : _pamLoading ?? _pamShellLoading ?? _pamSessionLoading ?? _pamActionLoading;
+        _pamShellLoading is { IsCompleted: false } ? _pamShellLoading : _pamOverviewLoading is { IsCompleted: false } ? _pamOverviewLoading :
+        _pamSessionLoading is { IsCompleted: false } ? _pamSessionLoading : _pamActionLoading is { IsCompleted: false } ? _pamActionLoading :
+        _pamLoading ?? _pamShellLoading ?? _pamOverviewLoading ?? _pamSessionLoading ?? _pamActionLoading ?? _pamDocumentsLoading;
     public string PamQueue => _pamQueue;
     public long? PamSelected => _pamSelected;
     public long PamSessionId => _pamSession;
     public string PamScanResult => _pamScanResult;
 
     // ---- navigation ---------------------------------------------------------------------------
-    public void PamSelectDepartment(string code) { _pamDept = code; _pamSelected = null; _pamDetail = null; _pamDirty = true; Rebuild(); }
+    public void PamSelectDepartment(string code) { _pamDept = code; _pamSelected = null; _pamDetail = null; _pamDirty = true; PamOverviewInvalidate(); Rebuild(); }
     public void PamSelectSection(string section)
     {
         _pamSection = section;
@@ -105,6 +113,51 @@ public sealed partial class MainWindow
     {
         _pamShell = null;
         _pamShellGeneration++;
+        PamOverviewInvalidate();
+    }
+
+    private void PamOverviewInvalidate()
+    {
+        _pamOverview = null;
+        _pamOverviewScope = null;
+        _pamOverviewGeneration++;
+    }
+
+    // A department change refreshes all overview values together. An old completion cannot
+    // replace the values for a newer department or company selection.
+    private Task PamEnsureOverview()
+    {
+        if (_store == null) return Task.CompletedTask;
+        var scope = (_company, _pamDept);
+        if (_pamOverviewScope == scope && _pamOverviewLoading != null) return _pamOverviewLoading;
+        var store = _store;
+        var company = _company;
+        var department = _pamDept;
+        var generation = ++_pamOverviewGeneration;
+        _pamOverviewScope = scope;
+        _pamOverview = null;
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pamOverviewLoading = done.Task;
+        Task.Run(() =>
+        {
+            var summary = store.PamSummaryRows(company, department);
+            var counts = summary.ToDictionary(r => r["queue"], r => r.Long("n"));
+            var updated = summary.Select(r => r["updated_at"]).Where(v => v.Length > 0)
+                                 .OrderBy(v => v, StringComparer.Ordinal).LastOrDefault() ?? "";
+            return new PamOverviewData(counts, store.PamExceptionAge(company, department),
+                                       store.PamOldestExceptions(company, department, 5), updated);
+        }).ContinueWith(t => Dispatcher.UIThread.Post(() =>
+        {
+            try
+            {
+                if (generation != _pamOverviewGeneration || _pamOverviewScope != scope) return;
+                if (t.IsFaulted) _status = t.Exception!.InnerException!.Message;
+                else _pamOverview = t.Result;
+                Rebuild();
+            }
+            finally { done.TrySetResult(); }
+        }), TaskScheduler.Default);
+        return done.Task;
     }
 
     /// <summary>Departments, locations, members and summary counts load once per company on a worker thread.</summary>
@@ -122,10 +175,7 @@ public sealed partial class MainWindow
             var locations = store.PamLocations(company);
             var members = store.PamMembers(company, "");
             var counts = departments.ToDictionary(d => d.Code, d => (IReadOnlyDictionary<string, long>)store.PamSummary(company, d.Code));
-            var summaryRows = store.PamSummaryRows(company, "");
-            var updated = summaryRows.Select(r => r["updated_at"]).Where(v => v.Length > 0).OrderBy(v => v).LastOrDefault() ?? "";
-            return new PamShellData(departments, locations, members, store.PamSummary(company, ""), counts,
-                store.PamExceptionAge(company, ""), store.PamOldestExceptions(company, "", 5), updated);
+            return new PamShellData(departments, locations, members, store.PamSummary(company, ""), counts);
         }).ContinueWith(t => Dispatcher.UIThread.Post(() =>
         {
             try
@@ -447,7 +497,7 @@ public sealed partial class MainWindow
         foreach (var q in PamSections.First(s => s.Section == _pamSection).Queues)
         {
             var label = Loc.T("pam.queue." + q);
-            var key = q switch { "exceptions" => "exceptions", "transfers" => "transfers", "ready" => "ready", "disposals" => "disposals", _ => "" };
+            var key = q switch { "exceptions" => "exceptions", "transfers" or "awaiting" => "transfers", "ready" => "ready", "disposals" => "disposals", _ => "" };
             if (key.Length > 0 && counts.TryGetValue(key, out var n)) label += " · " + n.ToString("N0", CultureInfo.InvariantCulture);
             var chip = Button(label, "chip", "PamQueue-" + q);
             if (q == _pamQueue) chip.Classes.Add("active");
@@ -488,14 +538,17 @@ public sealed partial class MainWindow
     // ---- overview -------------------------------------------------------------------------------
     private Control PamOverview()
     {
-        var shell = _pamShell!;
-        var counts = PamCounts();
+        _ = PamEnsureOverview();
+        if (_pamOverview == null)
+            return Card(Text(Loc.T("records.loading"), 14, "TextSecondary"), "OverviewLoading");
+        var overview = _pamOverview;
+        var counts = overview.Counts;
         long Get(string q) => counts.TryGetValue(q, out var v) ? v : 0;
         var flags = counts.Where(kv => kv.Key.StartsWith("flag.", StringComparison.Ordinal)).Sum(kv => kv.Value);
         var items = new (string Key, long Value, string Queue)[]
         {
             ("pam.kpi.assets", Get("assets"), "register"), ("pam.kpi.exceptions", Get("exceptions"), "exceptions"),
-            ("pam.kpi.transfers", Get("transfers"), "approvals"), ("pam.kpi.ready", Get("ready"), "ready"),
+            ("pam.kpi.transfers", Get("transfers"), "awaiting"), ("pam.kpi.ready", Get("ready"), "ready"),
             ("pam.kpi.flags", flags, "flags"), ("pam.kpi.disposals", Get("disposals"), "disposals"),
         };
         var root = Stack(Sp(4));
@@ -516,7 +569,7 @@ public sealed partial class MainWindow
             cards.Children.Add(card);
         }
         root.Children.Add(cards);
-        var asOf = Row(Sp(1), Text(Loc.T("pam.overview.asof"), 11, "TextSecondary"), LtrText(Stamp(shell.UpdatedAt), 11, "TextSecondary"));
+        var asOf = Row(Sp(1), Text(Loc.T("pam.overview.asof"), 11, "TextSecondary"), LtrText(overview.UpdatedAt, 11, "TextSecondary"));
         asOf.Name = "OverviewUpdated";
         root.Children.Add(asOf);
 
@@ -526,38 +579,59 @@ public sealed partial class MainWindow
         lower.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
 
         var chart = Stack(Sp(2), Text(Loc.T("pam.overview.age"), 14, "TextPrimary", FontWeight.SemiBold));
-        var byBucket = shell.AgeBuckets.ToDictionary(r => r["bucket"], r => r.Long("n"));
+        var byBucket = overview.AgeBuckets.ToDictionary(r => r["bucket"], r => r.Long("n"));
         var names = new[] { "0-7", "8-30", ">30" };
-        var max = Math.Max(1, names.Select(n => byBucket.TryGetValue(n, out var v) ? v : 0).Max());
+        var max = names.Select(n => byBucket.TryGetValue(n, out var v) ? v : 0).Max();
+        var scale = Math.Max(1, max);
         foreach (var name in names)
         {
             var n = byBucket.TryGetValue(name, out var v) ? v : 0;
             var row = new Grid();
-            row.ColumnDefinitions.Add(new ColumnDefinition(48, GridUnitType.Pixel));
+            row.ColumnDefinitions.Add(new ColumnDefinition(Sp(12), GridUnitType.Pixel));
             row.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
-            row.ColumnDefinitions.Add(new ColumnDefinition(40, GridUnitType.Pixel));
+            row.ColumnDefinitions.Add(new ColumnDefinition(Sp(10), GridUnitType.Pixel));
             var label = LtrText(name, 11, "TextSecondary");
             label.VerticalAlignment = VerticalAlignment.Center;
-            var lane = new Border { Height = 12, CornerRadius = new CornerRadius(0) }.Brush(Border.BackgroundProperty, "Track");
-            var bar = new Border { Width = 240.0 * n / max, HorizontalAlignment = Loc.Current == Lang.Ar ? HorizontalAlignment.Right : HorizontalAlignment.Left }
-                .Brush(Border.BackgroundProperty, "Accent");
-            lane.Child = bar;
+            var lane = new Border { Height = Sp(3), Name = "OverviewAgeLane-" + name }.Brush(Border.BackgroundProperty, "Track");
+            var proportions = new Grid();
+            proportions.ColumnDefinitions.Add(new ColumnDefinition(n, GridUnitType.Star));
+            proportions.ColumnDefinitions.Add(new ColumnDefinition(scale - n, GridUnitType.Star));
+            var bar = new Border { Name = "OverviewAgeBar-" + name }.Brush(Border.BackgroundProperty, "Accent");
+            proportions.Children.Add(bar);
+            lane.Child = proportions;
             lane.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(lane, 1);
             var value = LtrText(n.ToString("N0", CultureInfo.InvariantCulture), 11, "TextPrimary", FontWeight.SemiBold);
+            value.Name = "OverviewAgeValue-" + name;
             value.VerticalAlignment = VerticalAlignment.Center;
             value.HorizontalAlignment = Loc.Current == Lang.Ar ? HorizontalAlignment.Left : HorizontalAlignment.Right;
             Grid.SetColumn(value, 2);
             row.Children.Add(label); row.Children.Add(lane); row.Children.Add(value);
             chart.Children.Add(row);
         }
+        var axis = new Grid { Name = "OverviewAgeAxis" };
+        axis.ColumnDefinitions.Add(new ColumnDefinition(Sp(12), GridUnitType.Pixel));
+        axis.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
+        axis.ColumnDefinitions.Add(new ColumnDefinition(Sp(10), GridUnitType.Pixel));
+        var ticks = new Grid();
+        var zero = LtrText("0", 11, "TextSecondary");
+        zero.Name = "OverviewAgeAxisZero";
+        zero.HorizontalAlignment = HorizontalAlignment.Left;
+        var maximum = LtrText(max.ToString("N0", CultureInfo.InvariantCulture), 11, "TextSecondary");
+        maximum.Name = "OverviewAgeAxisMaximum";
+        maximum.HorizontalAlignment = HorizontalAlignment.Right;
+        ticks.Children.Add(zero);
+        ticks.Children.Add(maximum);
+        Grid.SetColumn(ticks, 1);
+        axis.Children.Add(ticks);
+        chart.Children.Add(axis);
         var chartCard = Card(chart, "OverviewAgeChart");
         lower.Children.Add(chartCard);
 
         var oldest = Stack(Sp(2), Text(Loc.T("pam.overview.oldest"), 14, "TextPrimary", FontWeight.SemiBold));
-        if (shell.OldestExceptions.Count == 0)
+        if (overview.OldestExceptions.Count == 0)
             oldest.Children.Add(Text(Loc.T("pam.overview.empty"), 14, "TextSecondary"));
-        foreach (var e in shell.OldestExceptions)
+        foreach (var e in overview.OldestExceptions)
         {
             var row = new Grid();
             row.ColumnDefinitions.Add(new ColumnDefinition(108, GridUnitType.Pixel));
@@ -572,7 +646,8 @@ public sealed partial class MainWindow
             row.Children.Add(tag); row.Children.Add(desc); row.Children.Add(age);
             oldest.Children.Add(new Border
             {
-                Child = row, Padding = new Thickness(0, Sp(2)), BorderThickness = new Thickness(0, 1, 0, 0),
+                Name = "OverviewOldestRow-" + e.Id, Child = row,
+                Padding = new Thickness(0, Sp(2)), BorderThickness = new Thickness(0, 1, 0, 0),
             }.Brush(Border.BorderBrushProperty, "Border"));
         }
         oldest.Children.Add(Text(Loc.T("pam.overview.agecol"), 11, "TextSecondary"));
@@ -738,7 +813,7 @@ public sealed partial class MainWindow
         {
             "exceptions" => new[] { ("pam.col.type", "kind", W(168), false), ("pam.col.tag", "tag", W(116), true), ("pam.col.description", "description", star, false),
                 ("pam.col.oracle", "oracle_s_loc", W(116), true), ("pam.col.scanned", "scanned_s_loc", W(124), true), ("pam.col.age", "age_days", W(88), true), ("pam.col.state", "state", W(96), false) },
-            "approvals" or "transfers" => new[] { ("pam.col.tag", "tag", W(120), true), ("pam.col.description", "description", star, false), ("pam.col.from", "from_s_loc", W(120), true),
+            "awaiting" or "approvals" or "transfers" => new[] { ("pam.col.tag", "tag", W(120), true), ("pam.col.description", "description", star, false), ("pam.col.from", "from_s_loc", W(120), true),
                 ("pam.col.to", "to_s_loc", W(120), true), ("pam.col.move", "move_type", W(104), false), ("pam.col.state", "state", W(104), false) },
             "ready" => new[] { ("pam.col.tag", "tag", W(120), true), ("pam.col.description", "description", star, false), ("pam.col.from", "from_s_loc", W(120), true),
                 ("pam.col.to", "to_s_loc", W(120), true), ("pam.col.state", "state", W(104), false) },
@@ -1091,6 +1166,7 @@ public sealed partial class MainWindow
                 s.Children.Add(Secondary("pam.close.error", "CloseError", Can("pam.verify"), "reason.role", () => PamCloseException(id, false, reason.Text ?? "")));
                 break;
             }
+            case "awaiting":
             case "approvals":
             case "transfers":
             {
