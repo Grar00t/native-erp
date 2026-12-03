@@ -1,0 +1,178 @@
+{
+  "format_version": 1,
+  "repository": "Grar00t/native-erp",
+  "workspace": "/home/user/Projects/native-erp-pam",
+  "branch": "feature/pam-workspaces-t1-t5",
+  "requested_ancestor": "1c302761dcca0647814451ae482a8fb2cb06f2cf",
+  "actual_base": "eebace4b2f160e677724b0c54d24f17e629a29a6",
+  "verified_source_commit": "b8b273e2519b37f6db834ff578a0be63d3471c65",
+  "recorded_at": "2026-12-03T23:01:46+03:00",
+  "task_results": [
+    {
+      "task": "T1",
+      "commit": "05383ba1a3251dbcd47991e7c0d4b360cf95946d",
+      "native_build": "passed",
+      "ctest_passed": 19,
+      "documentation_passed": 2,
+      "dotnet_passed": 41,
+      "dotnet_failed": 0,
+      "dotnet_skipped": 0,
+      "evidence_sha256": {
+        "t1-counters-build.log": "1be14444a6bf311fbdb7df0bb202c9c6d174f289854c703a4890654a4a87638d",
+        "t1-counters-ctest.log": "fc01ea9aa701c96285aa9d2172dabc7c4263f490aae1d606dbe60290ca7f84e1",
+        "t1-counters-doc-gates.log": "06aed8599c3bb433bf6badefce1eb2e28ce70cc0246e6daa798c99eaf7eab26c",
+        "t1-counters-dotnet.log": "580e511a7e624797fda21497bc84393223520a2654e458c2f9154cc1bf2aee04",
+        "t1-counters.trx": "08d555ee055ebf90eccdd7670b27a50057ce6e5e420a3c28e501c4fb296bd83a"
+      }
+    },
+    {
+      "task": "T2",
+      "commit": "047aed3b3bffe8dafa6e36a803f334b5ae8d66bf",
+      "native_build": "passed",
+      "ctest_passed": 19,
+      "documentation_passed": 2,
+      "dotnet_passed": 54,
+      "dotnet_failed": 0,
+      "dotnet_skipped": 0,
+      "evidence_sha256": {
+        "t2-integrated-build.log": "c11fe89956216680ab450dc7d7491ea81eca7d532d2bdf58429375f5b08e52f8",
+        "t2-integrated-ctest.log": "7c07a827b4ab51c0d0dfbcfb937c16909a585b69d4e1ed24074c9cc6eb2816a3",
+        "t2-integrated-doc-gates.log": "06aed8599c3bb433bf6badefce1eb2e28ce70cc0246e6daa798c99eaf7eab26c",
+        "t2-integrated-dotnet.log": "911485e9dfaec27ac5d461cae211c6f74217c61cd720aa5acd155c7af6886951",
+        "t2-integrated.trx": "896f5557b29ca2f905db46ce7a86e656df3e8f3e39afc944be97f0a171b07111"
+      }
+    },
+    {
+      "task": "T3",
+      "commit": "dcee14c06a6586025b4d3e2c933fce7bd53b7b4a",
+      "native_build": "passed",
+      "ctest_passed": 19,
+      "documentation_passed": 2,
+      "dotnet_passed": 62,
+      "dotnet_failed": 0,
+      "dotnet_skipped": 0,
+      "evidence_sha256": {
+        "t3-integrated-build.log": "373c675a55070a81cd94654ac60b6f93e27c79b777aba6983bcf580ae7a4cbad",
+        "t3-integrated-ctest.log": "1e81f5b9ca413e6f670e18792d9cf1ee20dd058ee3aa246fc2f9e40c77703dfa",
+        "t3-integrated-doc-gates.log": "06aed8599c3bb433bf6badefce1eb2e28ce70cc0246e6daa798c99eaf7eab26c",
+        "t3-integrated-dotnet.log": "b4b39ba5816c2b7e07ade437e0d4d860b425d8be6de841a34899490d342d3b2e",
+        "t3-integrated.trx": "488683b2483a6136aff2c5e6ce5464eac48656f068989378ce2421f5f3207d3c"
+      }
+    },
+    {
+      "task": "T4",
+      "commit": "0f8c19597bb36797a213885ddda34dcd26b440b7",
+      "native_build": "passed",
+      "ctest_passed": 19,
+      "documentation_passed": 2,
+      "dotnet_passed": 75,
+      "dotnet_failed": 0,
+      "dotnet_skipped": 0,
+      "evidence_sha256": {
+        "t4-integrated-build.log": "0885dbf0d273a29b3ade1f78901a0754a16faebb1176a76ae142db2ed0fdc16a",
+        "t4-integrated-ctest.log": "275c4ce8db4e991f9cd9d571d609af40b2c0916894366c9bfc5206be9ca338fc",
+        "t4-integrated-doc-gates.log": "06aed8599c3bb433bf6badefce1eb2e28ce70cc0246e6daa798c99eaf7eab26c",
+        "t4-integrated-dotnet.log": "ed5ecaf9077e3e6755f2279798e88005c778f5755d094c7f263f61f388614e72",
+        "t4-integrated.trx": "f4f7cc807be9ba2619700b8f56ce303c97dabe0ac9a80d3047588724477ff2a7"
+      }
+    },
+    {
+      "task": "T5",
+      "commit": "b8b273e2519b37f6db834ff578a0be63d3471c65",
+      "native_build": "passed",
+      "ctest_passed": 19,
+      "documentation_passed": 2,
+      "dotnet_passed": 94,
+      "dotnet_failed": 0,
+      "dotnet_skipped": 0,
+      "evidence_sha256": {
+        "t5-integrated-build.log": "bae7d2def66faf7b0b17d6fcfe1fcd58b62a581a75edebbe690d1a56bde12746",
+        "t5-integrated-ctest.log": "493a4be02f22f2414137a86ed4d541d590b39e0af986cd7b548774ba6ed16869",
+        "t5-integrated-doc-gates.log": "8ba36482390a7a21da57b1a52e531b4f48efa94b350af436d7d06d6ac9364587",
+        "t5-final-dotnet.log": "d1c67f10fccb25a576c61c6a3176c28ce4acc1b671a8d0dc6ecf3cf70ffc557d",
+        "t5-final.trx": "da673ebc16154282510f5c208bb4707a559781d7c4b4e2b0decfe78a85ed16b4"
+      }
+    }
+  ],
+  "final_screen_verification": {
+    "passed_cases": 21,
+    "failed_cases": 0,
+    "frames": 84,
+    "variants": [
+      "en-light",
+      "en-dark",
+      "ar-light",
+      "ar-dark"
+    ],
+    "source_commit": "b8b273e2519b37f6db834ff578a0be63d3471c65",
+    "manifest_sha256": "e6bf141456cf7cae1a8dc6bd9136874dcc8c48792c01c66497127cc4ba9e1c01",
+    "trx_sha256": "37e39cae67222f37840e1e658c789f3be89ea7838d6be340a4809bfd40a8b39a",
+    "checks": [
+      "text contrast 4.5:1, or 3:1 at font size >=18",
+      "text bounds and TextLayout fit; collapsed text has tooltip",
+      "Arabic named containers mirror English",
+      "comfortable and compact PAM scenarios"
+    ]
+  },
+  "native_pam_checks": {
+    "pam_business_checks_passed": 167,
+    "pam_abi_checks_passed": 149
+  },
+  "changed_source_files": [
+    "CMakeLists.txt",
+    "src/pam.c",
+    "src/pam.h",
+    "src/pam_api.c",
+    "src/pam_schema.h",
+    "src/recovery.c",
+    "src/store_migrate.c",
+    "tests/pam_abi_test.c",
+    "tests/pam_test.c",
+    "ui/NativeErp.Ui.Tests/DensityTests.cs",
+    "ui/NativeErp.Ui.Tests/Harness.cs",
+    "ui/NativeErp.Ui.Tests/PamAsyncTests.cs",
+    "ui/NativeErp.Ui.Tests/PamDocumentTests.cs",
+    "ui/NativeErp.Ui.Tests/PamOverviewTests.cs",
+    "ui/NativeErp.Ui.Tests/PamTests.cs",
+    "ui/NativeErp.Ui.Tests/PamVisualTests.cs",
+    "ui/NativeErp.Ui.Tests/ScaleTests.cs",
+    "ui/NativeErp.Ui.Tests/ScreenTests.cs",
+    "ui/NativeErp.Ui/App.axaml",
+    "ui/NativeErp.Ui/Core/ErpStore.cs",
+    "ui/NativeErp.Ui/Core/Loc.cs",
+    "ui/NativeErp.Ui/Core/Pam.cs",
+    "ui/NativeErp.Ui/Core/PamEvidence.cs",
+    "ui/NativeErp.Ui/Services/PamStoreService.cs",
+    "ui/NativeErp.Ui/Theme/Tokens.axaml",
+    "ui/NativeErp.Ui/Views/MainWindow.cs",
+    "ui/NativeErp.Ui/Views/PamDocuments.cs",
+    "ui/NativeErp.Ui/Views/PamPage.cs",
+    "ui/NativeErp.Ui/Views/Ui.cs"
+  ],
+  "source_patch": {
+    "file": "native-erp-pam-source.patch",
+    "base_commit": "eebace4b2f160e677724b0c54d24f17e629a29a6",
+    "sha256": "67758ff6f88309a0b5c433050995e271c55f1111cec7fccf1b73d6a7182cde5f"
+  },
+  "scope": {
+    "completed": "Original Assets (Property and Asset Management) T1-T5 improvements and regressions",
+    "new_nuget_packages": false,
+    "new_web_framework": false,
+    "accounting_and_approval_rules_changed": false,
+    "audit_chain_implementation_changed": false
+  },
+  "supplement_not_completed": {
+    "read_audit": "Not applied. Automatic approval review rejected adding permanent PAM_VIEW events to successful reads without explicit confirmation of that architectural change. Separate proposal remains available.",
+    "fixed_struct_abi": "Existing JSON-returning C ABI and erp_free ownership retained; no full caller-owned fixed-structure migration.",
+    "privileged_access_telemetry": "Not implemented: current core models assets and inventory; no fabricated login or privileged-session metrics.",
+    "tree_data_grid_and_glass_theme": "Not implemented. Existing Avalonia controls and original token theme retained under the original no-package/no-glass constraints.",
+    "sub_10ms_guarantee": "Not claimed; scale benchmark and latency SLA were not run."
+  },
+  "pending_read_audit_proposal_sha256": "cc6d892ea999d223c8cd43b55a7628d4eef09a7a52aec2b16bf4f35ab8682be1",
+  "publication": {
+    "status": "blocked_pending_explicit_approval",
+    "destination": "https://github.com/Grar00t/native-erp.git",
+    "branch": "feature/pam-workspaces-t1-t5",
+    "reason": "Automatic approval review rejected the push because disclosure of this source/evidence payload to that external destination was not explicitly authorized."
+  }
+}
