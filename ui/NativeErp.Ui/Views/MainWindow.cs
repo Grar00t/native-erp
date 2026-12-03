@@ -34,8 +34,8 @@ public sealed partial class MainWindow : Window
     private readonly string _path;
     private readonly string _user;
     private ErpStore? _store;
-    private static bool _compactDensity = Workspace.CompactDensity();
-    private static double RowHeight => (double)Application.Current!.FindResource(_compactDensity ? "RowHeightCompact" : "RowHeight")!;
+    private bool _compactDensity = Workspace.CompactDensity();
+    private double RowHeight => (double)Application.Current!.FindResource(_compactDensity ? "RowHeightCompact" : "RowHeight")!;
     private string _company = "";
     private Page _page = Page.Home;
     private Scope _scope = Scope.All;
@@ -317,8 +317,8 @@ public sealed partial class MainWindow : Window
         glyph.Name = name + "Icon";
         glyph.HorizontalAlignment = HorizontalAlignment.Center;
         glyph.VerticalAlignment = VerticalAlignment.Center;
-        var label = new TextBlock { Text = text, FontSize = 14, VerticalAlignment = VerticalAlignment.Center };
-        var content = new Grid { ColumnDefinitions = new ColumnDefinitions("24,*") };
+        var label = new TextBlock { Text = text, FontSize = TypeSize(14), VerticalAlignment = VerticalAlignment.Center };
+        var content = Columns(new[] { new GridLength(Sp(6)), new GridLength(1, GridUnitType.Star) });
         content.Children.Add(glyph);
         Grid.SetColumn(label, 1);
         content.Children.Add(label);
@@ -345,7 +345,7 @@ public sealed partial class MainWindow : Window
     private Control BuildNav()
     {
         var items = new StackPanel { Spacing = Sp(1), Margin = new Thickness(Sp(3), Sp(4)) };
-        var mark = new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(2), Child = Text("N", 14, "AccentText", FontWeight.Bold) }
+        var mark = new Border { Width = TokenSize("BrandMarkSize"), Height = TokenSize("BrandMarkSize"), CornerRadius = Radius("RadiusSmall"), Child = Text("N", 14, "AccentText", FontWeight.Bold) }
             .Brush(Border.BackgroundProperty, "Accent");
         ((TextBlock)mark.Child!).HorizontalAlignment = HorizontalAlignment.Center;
         ((TextBlock)mark.Child!).VerticalAlignment = VerticalAlignment.Center;
@@ -466,7 +466,7 @@ public sealed partial class MainWindow : Window
         g.Children.Add(lang);
         Grid.SetColumn(density, 4);
         g.Children.Add(density);
-        return new Border { Child = g, BorderThickness = new Thickness(0, 0, 0, 1) }
+        return new Border { Child = g, BorderThickness = Insets("TableDividerThickness") }
             .Brush(Border.BackgroundProperty, "Surface").Brush(Border.BorderBrushProperty, "Border");
     }
 
@@ -479,7 +479,7 @@ public sealed partial class MainWindow : Window
         page.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         page.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         page.RowDefinitions.Add(new RowDefinition(1, GridUnitType.Star));
-        void Put(Control c, int row, double gap = 24) { c.Margin = new Thickness(0, 0, 0, row < 3 ? gap : 0); Grid.SetRow(c, row); page.Children.Add(c); }
+        void Put(Control c, int row, double? gap = null) { c.Margin = new Thickness(0, 0, 0, row < 3 ? gap ?? Sp(6) : 0); Grid.SetRow(c, row); page.Children.Add(c); }
 
         if (_initializing)
         {
@@ -504,7 +504,19 @@ public sealed partial class MainWindow : Window
         });
         Put(Text(title, 27, "TextPrimary", FontWeight.SemiBold, "PageTitle"), 0);
         if (_page != Page.Assets) Put(BuildKpis(), 1);
-        if (_status.Length > 0) Put(Text(_status, 14, "Danger", name: "StatusLine"), 2, 16);
+        if (_status.Length > 0)
+        {
+            if (_page == Page.Assets)
+            {
+                var diagnostic = LtrText(_status, 14, "Danger");
+                diagnostic.Name = "StatusLine";
+                var icon = Glyph("danger", "Danger");
+                icon.Name = "PamErrorIcon";
+                var caption = Row(Sp(1), icon, Text(Loc.T("pam.error.caption"), 14, "Danger", name: "PamErrorCaption"));
+                Put(Stack(Sp(1), caption, diagnostic), 2, Sp(4));
+            }
+            else Put(Text(_status, 14, "Danger", name: "StatusLine"), 2, Sp(4));
+        }
 
         Control body;
         if (companies.Count == 0)
@@ -607,7 +619,7 @@ public sealed partial class MainWindow : Window
             if (gated != approve) ((Control)((StackPanel)gated).Children[1]).MaxWidth = 280;
             Grid.SetColumn(gated, 1);
             line.Children.Add(gated);
-            approvals.Children.Add(new Border { Child = line, Padding = new Thickness(0, Sp(2)), BorderThickness = new Thickness(0, 1, 0, 0) }
+            approvals.Children.Add(new Border { Child = line, Padding = new Thickness(0, Sp(2)), BorderThickness = Insets("TopDividerThickness") }
                 .Brush(Border.BorderBrushProperty, "Border"));
         }
         var uninvoiced = Stack(Sp(3), Text(Loc.T("home.uninvoiced"), 18, "TextPrimary", FontWeight.SemiBold));
@@ -618,10 +630,11 @@ public sealed partial class MainWindow : Window
             var line = Stack(Sp(1), Ltr(Text(u.Po, 14, "TextPrimary", FontWeight.SemiBold)), Text(u.Title, 14, "TextSecondary"),
                 Text(Loc.T("home.received", u.Received.ToString(CultureInfo.InvariantCulture), u.Invoiced.ToString(CultureInfo.InvariantCulture)), 11, "TextSecondary"));
             line.Name = "Uninvoiced-" + u.Po;
-            uninvoiced.Children.Add(new Border { Child = line, Padding = new Thickness(0, Sp(2)), BorderThickness = new Thickness(0, 1, 0, 0) }
+            uninvoiced.Children.Add(new Border { Child = line, Padding = new Thickness(0, Sp(2)), BorderThickness = Insets("TopDividerThickness") }
                 .Brush(Border.BorderBrushProperty, "Border"));
         }
-        var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,16,*"), Name = "HomeGrid" };
+        var g = Columns(new[] { new GridLength(1, GridUnitType.Star), new GridLength(Sp(4)), new GridLength(1, GridUnitType.Star) });
+        g.Name = "HomeGrid";
         var left = Card(approvals, "ApprovalCard");
         var right = Card(uninvoiced, "UninvoicedCard");
         left.VerticalAlignment = right.VerticalAlignment = VerticalAlignment.Top;
@@ -751,7 +764,7 @@ public sealed partial class MainWindow : Window
     private Control RowView(RecordRow r)
     {
         var row = Columns(RecordWidths);
-        row.Height = RowHeight;
+        row.Height = RowHeight - TokenSize("BorderWidth");
         row.Children.Add(Cell(Loc.T("kind." + (int)r.Kind), 0, brush: "TextSecondary"));
         var reference = Cell(r.Ref, 1, weight: FontWeight.SemiBold);
         reference.FlowDirection = FlowDirection.LeftToRight;
@@ -761,18 +774,18 @@ public sealed partial class MainWindow : Window
         row.Children.Add(Cell(StateName(r.State), 3, brush: "TextSecondary"));
         row.Children.Add(Cell(r.Qty, 4, true));
         row.Children.Add(Cell(r.Amount.Length == 0 ? "" : Money.Format(r.Amount), 5, true));
-        return new Border { Child = row, Name = "Row-" + r.Ref, BorderThickness = new Thickness(0, 0, 0, 1) }
+        return new Border { Child = row, Height = RowHeight, CornerRadius = Radius("RadiusTable"), Name = "Row-" + r.Ref, BorderThickness = Insets("TableDividerThickness") }
             .Brush(Border.BorderBrushProperty, "Border");
     }
 
     private Control RecordsTable()
     {
         var header = Columns(RecordWidths);
-        header.Height = RowHeight;
+        header.Height = RowHeight - TokenSize("BorderWidth");
         string[] cols = { "col.kind", "col.ref", "col.details", "col.state", "col.qty", "col.amount" };
         for (int i = 0; i < cols.Length; i++)
             header.Children.Add(Cell(Loc.T(cols[i]), i, i >= 4, "TextSecondary", FontWeight.SemiBold, 11));
-        var head = new Border { Child = header, BorderThickness = new Thickness(0, 0, 0, 1) }.Brush(Border.BorderBrushProperty, "Border");
+        var head = new Border { Child = header, Height = RowHeight, CornerRadius = Radius("RadiusTable"), BorderThickness = Insets("TableDividerThickness") }.Brush(Border.BorderBrushProperty, "Border");
 
         // ListBox uses a VirtualizingStackPanel: only visible rows have controls.
         var list = new ListBox
@@ -921,11 +934,11 @@ public sealed partial class MainWindow : Window
     {
         var table = new StackPanel { Name = "RecordsTable" };
         var header = Columns(RecordWidths);
-        header.Height = RowHeight;
+        header.Height = RowHeight - TokenSize("BorderWidth");
         string[] cols = { "col.kind", "col.ref", "col.details", "col.state", "col.qty", "col.amount" };
         for (int i = 0; i < cols.Length; i++)
             header.Children.Add(Cell(Loc.T(cols[i]), i, i >= 4, "TextSecondary", FontWeight.SemiBold, 11));
-        table.Children.Add(new Border { Child = header, BorderThickness = new Thickness(0, 0, 0, 1) }.Brush(Border.BorderBrushProperty, "Border"));
+        table.Children.Add(new Border { Child = header, Height = RowHeight, CornerRadius = Radius("RadiusTable"), BorderThickness = Insets("TableDividerThickness") }.Brush(Border.BorderBrushProperty, "Border"));
         foreach (var r in rows)
         {
             var v = (Border)RowView(r);
@@ -1053,7 +1066,7 @@ public sealed partial class MainWindow : Window
     /// <summary>A titled two-column field grid with its action, separated from the section above by a rule.</summary>
     private static Control FormGrid(string title, Control action, params Control[] fields)
     {
-        var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,12,*") };
+        var g = Columns(new[] { new GridLength(1, GridUnitType.Star), new GridLength(Sp(3)), new GridLength(1, GridUnitType.Star) });
         for (int i = 0; i < fields.Length; i++)
         {
             if (i % 2 == 0) g.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
@@ -1062,7 +1075,7 @@ public sealed partial class MainWindow : Window
             Grid.SetColumn(fields[i], i % 2 == 0 ? 0 : 2);
             g.Children.Add(fields[i]);
         }
-        var rule = new Border { Height = 1, Margin = new Thickness(0, Sp(2), 0, Sp(1)) }.Brush(Border.BackgroundProperty, "Border");
+        var rule = new Border { Height = TokenSize("BorderWidth"), Margin = new Thickness(0, Sp(2), 0, Sp(1)) }.Brush(Border.BackgroundProperty, "Border");
         action.HorizontalAlignment = HorizontalAlignment.Left;
         return Stack(Sp(2), rule, Text(title, 14, "TextPrimary", FontWeight.SemiBold), g, action);
     }
@@ -1080,8 +1093,8 @@ public sealed partial class MainWindow : Window
             DockPanel.SetDock(n, Dock.Right);
             label.Children.Add(n);
             label.Children.Add(Text(Loc.T(key), 11, "TextSecondary"));
-            var track = new Border { Height = 6, CornerRadius = new CornerRadius(3) }.Brush(Border.BackgroundProperty, "SurfaceAlt");
-            var fill = new Border { Height = 6, CornerRadius = new CornerRadius(3) }.Brush(Border.BackgroundProperty, "Accent");
+            var track = new Border { Height = Sp(2), CornerRadius = Radius("RadiusTable") }.Brush(Border.BackgroundProperty, "SurfaceAlt");
+            var fill = new Border { Height = Sp(2), CornerRadius = Radius("RadiusTable") }.Brush(Border.BackgroundProperty, "Accent");
             var ratio = o.Ordered == 0 ? 0 : (int)(value * 1000 / o.Ordered);
             var bar = new Grid();
             bar.ColumnDefinitions.Add(new ColumnDefinition(ratio, GridUnitType.Star));
@@ -1115,15 +1128,15 @@ public sealed partial class MainWindow : Window
         var widths = new[] { new GridLength(160), new GridLength(1, GridUnitType.Star), new GridLength(110), new GridLength(150), new GridLength(150) };
         var table = new StackPanel { Name = "TrialBalanceTable" };
         var header = Columns(widths);
-        header.Height = RowHeight;
+        header.Height = RowHeight - TokenSize("BorderWidth");
         string[] cols = { "col.code", "col.name", "col.type", "col.debit", "col.credit" };
         for (int i = 0; i < cols.Length; i++)
             header.Children.Add(Cell(Loc.T(cols[i]), i, i >= 3, "TextSecondary", FontWeight.SemiBold, 11));
-        table.Children.Add(new Border { Child = header, BorderThickness = new Thickness(0, 0, 0, 1) }.Brush(Border.BorderBrushProperty, "Border"));
+        table.Children.Add(new Border { Child = header, Height = RowHeight, CornerRadius = Radius("RadiusTable"), BorderThickness = Insets("TableDividerThickness") }.Brush(Border.BorderBrushProperty, "Border"));
         foreach (var a in rows)
         {
             var r = Columns(widths);
-            r.Height = 40;
+            r.Height = RowHeight - TokenSize("BorderWidth");
             var code = Cell(a.Code, 0, weight: FontWeight.SemiBold);
             Ltr(code);
             r.Children.Add(code);
@@ -1132,10 +1145,10 @@ public sealed partial class MainWindow : Window
             r.Children.Add(Cell(Loc.T("type." + a.Type), 2, brush: "TextSecondary"));
             r.Children.Add(Cell(a.DebitHalalas == 0 ? "" : Money.Format(a.DebitHalalas), 3, true));
             r.Children.Add(Cell(a.CreditHalalas == 0 ? "" : Money.Format(a.CreditHalalas), 4, true));
-            table.Children.Add(new Border { Child = r, BorderThickness = new Thickness(0, 0, 0, 1) }.Brush(Border.BorderBrushProperty, "Border"));
+            table.Children.Add(new Border { Child = r, Height = RowHeight, CornerRadius = Radius("RadiusTable"), BorderThickness = Insets("TableDividerThickness") }.Brush(Border.BorderBrushProperty, "Border"));
         }
         var total = Columns(widths);
-        total.Height = 44;
+        total.Height = RowHeight;
         total.Children.Add(Cell(Loc.T("accounts.total"), 0, weight: FontWeight.SemiBold));
         total.Children.Add(Cell(Money.Format(tb.DebitHalalas), 3, true, weight: FontWeight.SemiBold));
         total.Children.Add(Cell(Money.Format(tb.CreditHalalas), 4, true, weight: FontWeight.SemiBold));

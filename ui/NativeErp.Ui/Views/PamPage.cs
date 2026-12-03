@@ -376,15 +376,15 @@ public sealed partial class MainWindow
     {
         if (_pamActionError) return Text(Loc.T("pam.load.failed"), 14, "Danger");
         if (!_pamActionSlow) return new Border { Height = RowHeight };
-        return new Border { Height = RowHeight, CornerRadius = new CornerRadius(0), Name = "ActionSkeleton" }.Brush(Border.BackgroundProperty, "Track");
+        return new Border { Height = RowHeight, CornerRadius = Radius("RadiusTable"), Name = "ActionSkeleton" }.Brush(Border.BackgroundProperty, "Track");
     }
 
-    private static Control PamSkeleton(string name)
+    private Control PamSkeleton(string name)
     {
         var s = Stack(Sp(2));
         s.Name = name;
         for (var i = 0; i < 3; i++)
-            s.Children.Add(new Border { Height = RowHeight, CornerRadius = new CornerRadius(0) }.Brush(Border.BackgroundProperty, "Track"));
+            s.Children.Add(new Border { Height = RowHeight, CornerRadius = Radius("RadiusTable") }.Brush(Border.BackgroundProperty, "Track"));
         return Card(s, name + "Card");
     }
 
@@ -460,7 +460,7 @@ public sealed partial class MainWindow
                 if (t.IsFaulted) _ = t.Exception;
                 if (_closed) return;
                 if (company != _company) { Rebuild(); return; }
-                if (t.IsFaulted) _status = Loc.T("error", t.Exception!.GetBaseException().Message);
+                if (t.IsFaulted) _status = t.Exception!.GetBaseException().Message;
                 else { _status = ""; apply(result); }
                 Rebuild();
             }
@@ -574,6 +574,7 @@ public sealed partial class MainWindow
         {
             Name = "PamDepartment", Width = 240, VerticalAlignment = VerticalAlignment.Center,
             ItemsSource = new[] { Loc.T("pam.dept.all") }.Concat(depts.Select(d => d.Name)).ToList(),
+            ItemTemplate = PamRecordItems(Loc.T("pam.dept.all")),
             SelectedIndex = Math.Max(0, depts.ToList().FindIndex(d => d.Code == _pamDept) + 1),
         };
         deptCombo.SelectionChanged += (_, _) =>
@@ -702,7 +703,7 @@ public sealed partial class MainWindow
             row.ColumnDefinitions.Add(new ColumnDefinition(Sp(10), GridUnitType.Pixel));
             var label = LtrText(name, 11, "TextSecondary");
             label.VerticalAlignment = VerticalAlignment.Center;
-            var lane = new Border { Height = Sp(3), Name = "OverviewAgeLane-" + name }.Brush(Border.BackgroundProperty, "Track");
+            var lane = new Border { Height = Sp(3), CornerRadius = Radius("RadiusTable"), Name = "OverviewAgeLane-" + name }.Brush(Border.BackgroundProperty, "Track");
             var proportions = new Grid();
             proportions.ColumnDefinitions.Add(new ColumnDefinition(n, GridUnitType.Star));
             proportions.ColumnDefinitions.Add(new ColumnDefinition(scale - n, GridUnitType.Star));
@@ -744,9 +745,9 @@ public sealed partial class MainWindow
         foreach (var e in overview.OldestExceptions)
         {
             var row = new Grid();
-            row.ColumnDefinitions.Add(new ColumnDefinition(108, GridUnitType.Pixel));
+            row.ColumnDefinitions.Add(new ColumnDefinition(Sp(27), GridUnitType.Pixel));
             row.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
-            row.ColumnDefinitions.Add(new ColumnDefinition(56, GridUnitType.Pixel));
+            row.ColumnDefinitions.Add(new ColumnDefinition(Sp(14), GridUnitType.Pixel));
             var tag = LtrText(e["tag"], 14, "TextPrimary", FontWeight.SemiBold);
             var desc = Text(e["description"], 14, "TextSecondary");
             Grid.SetColumn(desc, 1);
@@ -757,7 +758,7 @@ public sealed partial class MainWindow
             oldest.Children.Add(new Border
             {
                 Name = "OverviewOldestRow-" + e.Id, Child = row,
-                Padding = new Thickness(0, Sp(2)), BorderThickness = new Thickness(0, 1, 0, 0),
+                Padding = new Thickness(0, Sp(2)), BorderThickness = Insets("TopDividerThickness"),
             }.Brush(Border.BorderBrushProperty, "Border"));
         }
         oldest.Children.Add(Text(Loc.T("pam.overview.agecol"), 11, "TextSecondary"));
@@ -789,17 +790,17 @@ public sealed partial class MainWindow
         {
             shell.DepartmentCounts.TryGetValue(dept.Code, out var counts);
             var open = PamOpenCount(counts ?? new Dictionary<string, long>());
-            var caption = Text(dept.Name, 14, "TextPrimary", dept.Code == selected ? FontWeight.SemiBold : FontWeight.Normal);
+            var caption = LtrText(dept.Name, 14, "TextPrimary", dept.Code == selected ? FontWeight.SemiBold : FontWeight.Normal);
             caption.VerticalAlignment = VerticalAlignment.Center;
             var number = Text(open.ToString("N0", CultureInfo.InvariantCulture), 11, "TextPrimary", FontWeight.SemiBold, "WorkspaceCount-" + dept.Code);
             number.HorizontalAlignment = HorizontalAlignment.Center;
             number.VerticalAlignment = VerticalAlignment.Center;
             var badge = new Border
             {
-                Child = number, MinWidth = 32, Height = 24, CornerRadius = new CornerRadius(2),
+                Child = number, MinWidth = Sp(8), Height = Sp(6), CornerRadius = Radius("RadiusSmall"),
                 Padding = new Thickness(Sp(2), 0), VerticalAlignment = VerticalAlignment.Center,
             }.Brush(Border.BackgroundProperty, "SurfaceAlt").Brush(Border.BorderBrushProperty, "Border");
-            badge.BorderThickness = new Thickness(1);
+            badge.BorderThickness = Insets("HairlineThickness");
             var line = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
             line.Children.Add(caption);
             Grid.SetColumn(badge, 1);
@@ -813,7 +814,9 @@ public sealed partial class MainWindow
 
         var right = Stack(Sp(4));
         right.Name = "WorkspaceDetail";
-        right.Children.Add(Text(departments.First(d => d.Code == selected).Name, 22, "TextPrimary", FontWeight.SemiBold, "WorkspaceTitle"));
+        var title = LtrText(departments.First(d => d.Code == selected).Name, 22, "TextPrimary", FontWeight.SemiBold);
+        title.Name = "WorkspaceTitle";
+        right.Children.Add(title);
 
         var addMember = Button(Loc.T("pam.workspace.addmember"), "primary", "AddMemberMenu");
         addMember.Click += (_, _) => PamWorkspaceAction("member");
@@ -861,9 +864,9 @@ public sealed partial class MainWindow
             var user = member["user"];
             var locations = string.Join(", ", shell.Locations.Where(l => l["department"] == selected && l["custodian"] == user).Select(l => l["s_loc"]));
             var groups = string.Join(", ", shell.Members.Where(m => m["user"] == user).Select(m => m["department"]).Distinct());
-            var values = new[] { user, Loc.T("pam.role." + member["role"]), locations.Length > 0 ? locations : "—", groups };
+            var values = new[] { user, Loc.T("pam.role." + member["role"]), locations.Length > 0 ? locations : Loc.T("pam.empty.value"), groups };
             var line = Columns(widths.ToList());
-            line.Height = RowHeight;
+            line.Height = RowHeight - TokenSize("BorderWidth");
             for (int i = 0; i < values.Length; i++)
             {
                 var cell = Cell(values[i], i, false, "TextPrimary", i == 0 ? FontWeight.SemiBold : FontWeight.Normal);
@@ -875,7 +878,7 @@ public sealed partial class MainWindow
                 }
                 line.Children.Add(cell);
             }
-            rows.Children.Add(new Border { Child = line, BorderThickness = new Thickness(0, 0, 0, 1) }.Brush(Border.BorderBrushProperty, "Border"));
+            rows.Children.Add(new Border { Child = line, Height = RowHeight, CornerRadius = Radius("RadiusTable"), Name = "WorkspaceMemberRow-" + user, BorderThickness = Insets("TableDividerThickness") }.Brush(Border.BorderBrushProperty, "Border"));
         }
         var rowScroll = new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         Grid.SetRow(rowScroll, 1);
@@ -892,7 +895,7 @@ public sealed partial class MainWindow
 
         var layout = new Grid { Name = "PamWorkspace" };
         layout.ColumnDefinitions.Add(new ColumnDefinition(280, GridUnitType.Pixel));
-        layout.ColumnDefinitions.Add(new ColumnDefinition(16, GridUnitType.Pixel));
+        layout.ColumnDefinitions.Add(new ColumnDefinition(Sp(4), GridUnitType.Pixel));
         layout.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
         layout.Children.Add(Card(left, "WorkspaceDepartmentsCard"));
         var rightCard = Card(right, "WorkspaceDetailCard");
@@ -948,9 +951,18 @@ public sealed partial class MainWindow
     private Control PamRowView(PamRow r, (string Key, string Field, GridLength Width, bool Ltr)[] cols)
     {
         var row = Columns(cols.Select(c => c.Width).ToList());
-        row.Height = RowHeight;
+        row.Height = RowHeight - TokenSize("BorderWidth");
         for (int i = 0; i < cols.Length; i++)
         {
+            if (cols[i].Field == "state")
+            {
+                var state = HistoryStatus(r["state"]);
+                state.Margin = new Thickness(Sp(3), 0);
+                state.VerticalAlignment = VerticalAlignment.Center;
+                Grid.SetColumn(state, i);
+                row.Children.Add(state);
+                continue;
+            }
             var t = Cell(PamValue(r, cols[i].Field), i, false, i == 0 ? "TextPrimary" : "TextPrimary", i == 0 ? FontWeight.SemiBold : FontWeight.Normal);
             if (cols[i].Ltr)
             {
@@ -960,7 +972,7 @@ public sealed partial class MainWindow
             }
             row.Children.Add(t);
         }
-        return new Border { Child = row, Name = "PamRow-" + r.Id, BorderThickness = new Thickness(0, 0, 0, 1) }
+        return new Border { Child = row, Height = RowHeight, CornerRadius = Radius("RadiusTable"), Name = "PamRow-" + r.Id, BorderThickness = Insets("TableDividerThickness") }
             .Brush(Border.BorderBrushProperty, "Border");
     }
 
@@ -968,10 +980,10 @@ public sealed partial class MainWindow
     {
         var cols = PamColumnsFor(_pamQueue);
         var header = Columns(cols.Select(c => c.Width).ToList());
-        header.Height = RowHeight;
+        header.Height = RowHeight - TokenSize("BorderWidth");
         for (int i = 0; i < cols.Length; i++)
             header.Children.Add(Cell(Loc.T(cols[i].Key), i, false, "TextSecondary", FontWeight.SemiBold, 11));
-        var head = new Border { Child = header, BorderThickness = new Thickness(0, 0, 0, 1) }.Brush(Border.BorderBrushProperty, "Border");
+        var head = new Border { Child = header, Height = RowHeight, CornerRadius = Radius("RadiusTable"), BorderThickness = Insets("TableDividerThickness") }.Brush(Border.BorderBrushProperty, "Border");
         head.Brush(Border.BackgroundProperty, "SurfaceAlt");
 
         var list = new ListBox
@@ -1048,6 +1060,17 @@ public sealed partial class MainWindow
         t.FontFamily = (FontFamily)Application.Current!.FindResource("MonoFont")!;
         return t;
     }
+    private static IDataTemplate PamRecordItems(string? localizedItem = null) =>
+        new FuncDataTemplate<string>((value, _) =>
+        {
+            var data = value ?? "";
+            var label = data == localizedItem ? Text(data) : LtrText(data);
+            label.TextWrapping = TextWrapping.NoWrap;
+            label.TextTrimming = TextTrimming.CharacterEllipsis;
+            ToolTip.SetTip(label, data);
+            return label;
+        });
+
     private static Control Pair(string label, string value, bool ltr = false, string? name = null)
     {
         var v = ltr ? LtrText(value.Length == 0 ? Loc.T("pam.empty.value") : value) : Text(value.Length == 0 ? Loc.T("pam.empty.value") : value);
@@ -1055,7 +1078,7 @@ public sealed partial class MainWindow
         return Stack(Sp(1), Text(label, 11, "TextSecondary", FontWeight.SemiBold), v);
     }
 
-    private static Control Glyph(string name, string brush = "TextSecondary", double size = 12)
+    private static Control Glyph(string name, string brush = "TextSecondary", double? size = null)
     {
         var data = name switch
         {
@@ -1069,7 +1092,7 @@ public sealed partial class MainWindow
             "danger" => "M5 1 H11 L15 5 V11 L11 15 H5 L1 11 V5 Z M5 5 L11 11 L10 12 L4 6 Z M11 5 L5 11 L6 12 L12 6 Z",
             _ => "M8 1 A7 7 0 1 0 8 15 A7 7 0 1 0 8 1 M7 4 H9 V6 H7 Z M7 7 H9 V12 H7 Z",
         };
-        return new ShapePath { Data = StreamGeometry.Parse(data), Width = size, Height = size, Stretch = Stretch.Uniform }
+        return new ShapePath { Data = StreamGeometry.Parse(data), Width = size ?? TokenSize("SmallIconSize"), Height = size ?? TokenSize("SmallIconSize"), Stretch = Stretch.Uniform }
             .Brush(Avalonia.Controls.Shapes.Shape.FillProperty, brush);
     }
 
@@ -1083,8 +1106,8 @@ public sealed partial class MainWindow
             "disposal" => ("warning", "Warning"),
             _ => ("danger", "Danger"),
         };
-        var content = Row(Sp(1), Glyph(icon, brush, 12), Text(Loc.T("pam.status." + status), 11, brush, FontWeight.SemiBold));
-        return new Border { Child = content, Padding = new Thickness(Sp(2), Sp(1)), CornerRadius = new CornerRadius(2), BorderThickness = new Thickness(1) }
+        var content = Row(Sp(1), Glyph(icon, brush), Text(Loc.T("pam.status." + status), 11, brush, FontWeight.SemiBold));
+        return new Border { Child = content, Padding = new Thickness(Sp(2), Sp(1)), CornerRadius = Radius("RadiusSmall"), BorderThickness = Insets("HairlineThickness") }
             .Brush(Border.BackgroundProperty, "Surface").Brush(Border.BorderBrushProperty, brush);
     }
 
@@ -1207,7 +1230,7 @@ public sealed partial class MainWindow
                     Record("pam.history.requestedat", "requested_at");
                 }
             }
-            history.Children.Add(new Border { Child = body, Padding = new Thickness(0, Sp(2)), BorderThickness = new Thickness(0, 1, 0, 0) }
+            history.Children.Add(new Border { Child = body, Padding = new Thickness(0, Sp(2)), BorderThickness = Insets("TopDividerThickness") }
                 .Brush(Border.BorderBrushProperty, "Border"));
         }
         return history;
@@ -1222,15 +1245,35 @@ public sealed partial class MainWindow
             "PENDING" or "SUBMITTED" => ("warning", "Warning"),
             _ => ("info", "Info"),
         };
-        return new Border { Child = Row(Sp(1), Glyph(icon, token), Text(Loc.T("pam.v." + state), 11, token)) }
+        var label = Text(Loc.T("pam.v." + state), 11, token);
+        label.TextWrapping = TextWrapping.NoWrap;
+        label.TextTrimming = TextTrimming.CharacterEllipsis;
+        label.VerticalAlignment = VerticalAlignment.Center;
+        ToolTip.SetTip(label, label.Text);
+        var content = new Grid();
+        content.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        content.ColumnDefinitions.Add(new ColumnDefinition(Sp(1), GridUnitType.Pixel));
+        content.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
+        var glyph = Glyph(icon, token);
+        glyph.VerticalAlignment = VerticalAlignment.Center;
+        content.Children.Add(glyph);
+        Grid.SetColumn(label, 2);
+        content.Children.Add(label);
+        var status = new Border { Child = content, CornerRadius = Radius("RadiusSmall") }
             .Brush(Border.BackgroundProperty, "Surface");
+        status.Classes.Add("pam-status");
+        return status;
     }
 
     /// <summary>A text input; identifiers, dates and amounts are typed left to right in both languages.</summary>
     private static TextBox Box(string name, string watermark, bool ltr = true)
     {
         var box = new TextBox { Name = name, Watermark = watermark, HorizontalAlignment = HorizontalAlignment.Stretch };
-        if (ltr) box.FlowDirection = FlowDirection.LeftToRight;
+        if (ltr)
+        {
+            box.FlowDirection = FlowDirection.LeftToRight;
+            box.FontFamily = (FontFamily)Application.Current!.FindResource("MonoFont")!;
+        }
         return box;
     }
 
@@ -1287,9 +1330,10 @@ public sealed partial class MainWindow
             case "transfers":
             {
                 // Origin and destination approvals side by side.
-                var sides = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,*"), Name = "ApprovalSides" };
-                var origin = Stack(Sp(1), Text(Loc.T("pam.side.origin"), 11, "TextSecondary", FontWeight.SemiBold), LtrText(r["origin_custodian"]), Text(Loc.T("pam.v." + r["origin_state"]), 14, "TextPrimary", FontWeight.SemiBold));
-                var dest = Stack(Sp(1), Text(Loc.T("pam.side.dest"), 11, "TextSecondary", FontWeight.SemiBold), LtrText(r["dest_custodian"]), Text(Loc.T("pam.v." + r["dest_state"]), 14, "TextPrimary", FontWeight.SemiBold));
+                var sides = Columns(new[] { new GridLength(1, GridUnitType.Star), new GridLength(Sp(2)), new GridLength(1, GridUnitType.Star) });
+                sides.Name = "ApprovalSides";
+                var origin = Stack(Sp(1), Text(Loc.T("pam.side.origin"), 11, "TextSecondary", FontWeight.SemiBold), LtrText(r["origin_custodian"]), HistoryStatus(r["origin_state"]));
+                var dest = Stack(Sp(1), Text(Loc.T("pam.side.dest"), 11, "TextSecondary", FontWeight.SemiBold), LtrText(r["dest_custodian"]), HistoryStatus(r["dest_state"]));
                 Grid.SetColumn(dest, 2);
                 sides.Children.Add(origin);
                 sides.Children.Add(dest);
@@ -1398,7 +1442,7 @@ public sealed partial class MainWindow
             case "register":
             {
                 IReadOnlyList<PamRow> locations = _pamShell?.Locations ?? Array.Empty<PamRow>();
-                var to = new ComboBox { Name = "TransferTo", ItemsSource = locations.Select(l => l["s_loc"]).ToList(), HorizontalAlignment = HorizontalAlignment.Stretch, FlowDirection = FlowDirection.LeftToRight };
+                var to = new ComboBox { Name = "TransferTo", ItemsSource = locations.Select(l => l["s_loc"]).ToList(), ItemTemplate = PamRecordItems(), HorizontalAlignment = HorizontalAlignment.Stretch };
                 var type = new ComboBox { Name = "MoveType", ItemsSource = new[] { Loc.T("pam.v.PERMANENT"), Loc.T("pam.v.TEMPORARY") }, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
                 var back = Box("ReturnDate", Loc.T("pam.return"));
                 var reason = Box("TransferReason", Loc.T("pam.reason"), false);
@@ -1424,7 +1468,7 @@ public sealed partial class MainWindow
 
         if (_pamSession == 0)
         {
-            var loc = new ComboBox { Name = "SessionLocation", Width = 240, ItemsSource = locations.Select(l => l["s_loc"]).ToList(), SelectedIndex = locations.Count > 0 ? 0 : -1, FlowDirection = FlowDirection.LeftToRight };
+            var loc = new ComboBox { Name = "SessionLocation", Width = 240, ItemsSource = locations.Select(l => l["s_loc"]).ToList(), ItemTemplate = PamRecordItems(), SelectedIndex = locations.Count > 0 ? 0 : -1 };
             var start = Button(Loc.T("pam.session.start"), "primary", "StartSession");
             start.Click += async (_, _) => { if (loc.SelectedItem is string l) await PamOpenSession(l); };
             var gated = Gate(start, Can("pam.scan") && locations.Count > 0 && !_pamWriteBusy,
@@ -1451,7 +1495,9 @@ public sealed partial class MainWindow
             Row(Sp(2), scanTag, Text(_pamScanResult, 14, "TextPrimary", name: "ScanResult")));
         Dispatcher.UIThread.Post(() => { if (!_closed) FocusNamed("ScanInput"); });
 
-        var columns = new Grid { ColumnDefinitions = new ColumnDefinitions("*,16,*,16,*"), Name = "SessionColumns" };
+        var columns = Columns(new[] { new GridLength(1, GridUnitType.Star), new GridLength(Sp(4)),
+            new GridLength(1, GridUnitType.Star), new GridLength(Sp(4)), new GridLength(1, GridUnitType.Star) });
+        columns.Name = "SessionColumns";
         int col = 0;
         foreach (var part in new[] { "found", "unexpected", "missing" })
         {
@@ -1466,7 +1512,7 @@ public sealed partial class MainWindow
                 list.Children.Add(new Border
                 {
                     Child = Stack(Sp(1), LtrText(R("tag"), 14, "TextPrimary", FontWeight.SemiBold), Text(R("description").Length > 0 ? R("description") : Loc.T("pam.notinregister"), 11, "TextSecondary")),
-                    Padding = new Thickness(0, Sp(2)), BorderThickness = new Thickness(0, 1, 0, 0),
+                    Padding = new Thickness(0, Sp(2)), BorderThickness = Insets("TopDividerThickness"),
                 }.Brush(Border.BorderBrushProperty, "Border"));
             }
             var card = Card(list, "SessionCard-" + part);

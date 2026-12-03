@@ -4,7 +4,9 @@ using System.Linq;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Headless.XUnit;
 using Avalonia.Styling;
 using NativeErp.Ui;
@@ -87,6 +89,36 @@ public class PamAsyncTests
             _held.Dispose();
             _release.Dispose();
         }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(Lang.En)]
+    [InlineData(Lang.Ar)]
+    public void Viewer_denial_keeps_raw_diagnostic_separate_from_localized_caption(Lang lang)
+    {
+        using var w = new Workspace();
+        PamSeed.Seed(w, session: false);
+        var win = Shots.Open(w, lang, ThemeVariant.Light, Workspace.Viewer);
+        try
+        {
+            win.Navigate(Page.Assets);
+            win.PamSelectQueue("workspace");
+            Wait(win);
+            Assert.False(Tree.Named<Button>(win, "AddMemberMenu").IsEnabled);
+            Assert.Equal(Loc.T("reason.role"), Tree.Named<TextBlock>(win, "AddMemberMenuReason").Text);
+            Assert.False(Shots.Complete(win.PamAddMember("ENV", PamSeed.Inv2, "inventory")));
+            var diagnostic = Tree.Named<TextBlock>(win, "StatusLine");
+            Assert.StartsWith("DENIED:pam.admin", diagnostic.Text);
+            Assert.Equal(win.Status, diagnostic.Text);
+            Assert.Equal(FlowDirection.LeftToRight, diagnostic.FlowDirection);
+            Assert.Equal((FontFamily)Application.Current!.FindResource("MonoFont")!, diagnostic.FontFamily);
+            var caption = Tree.Named<TextBlock>(win, "PamErrorCaption");
+            Assert.NotEqual("pam.error.caption", caption.Text);
+            Assert.Equal(Loc.T("pam.error.caption"), caption.Text);
+            Assert.DoesNotContain("DENIED", caption.Text);
+            Assert.True(Tree.Has(win, "PamErrorIcon"));
+        }
+        finally { win.Close(); }
     }
 
     [AvaloniaFact]

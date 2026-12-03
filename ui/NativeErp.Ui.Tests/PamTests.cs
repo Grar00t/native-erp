@@ -225,23 +225,25 @@ public class PamTests(ITestOutputHelper log)
     {
         using var w = new Workspace();
         PamSeed.Seed(w, session: false);
-        var original = NativeErp.Ui.Workspace.CompactDensity();
+        using var preferences = new PreferenceScope(w.Dir);
         var win = Open(w, PamSeed.PamAdmin, "register");
         try
         {
+            win.SetCompactDensity(false);
+            Load(win);
             var row = win.GetVisualDescendants().OfType<Border>().First(b => b.Name?.StartsWith("PamRow-") == true);
             var comfortable = row.Bounds.Height;
+            Assert.Equal(32, comfortable);
             win.SetCompactDensity(true);
             Shots.Settle();
             Assert.True(win.CompactDensity);
             Assert.True(NativeErp.Ui.Workspace.CompactDensity());
             row = win.GetVisualDescendants().OfType<Border>().First(b => b.Name?.StartsWith("PamRow-") == true);
             Assert.True(row.Bounds.Height < comfortable, $"compact {row.Bounds.Height} < comfortable {comfortable}");
-            Assert.True(row.Bounds.Height <= 29, row.Bounds.Height.ToString());
+            Assert.Equal(28, row.Bounds.Height);
         }
         finally
         {
-            win.SetCompactDensity(original);
             win.Close();
         }
     }

@@ -174,7 +174,7 @@ public sealed partial class MainWindow
                     Child = Row(Sp(1), Glyph(icon, token), Text(Loc.T("pam.document." + state), 11, token, name: "DocumentCheck-" + documentId)),
                 }.Brush(Border.BackgroundProperty, "Surface"));
             }
-            body.Children.Add(new Border { Name = "DocumentEntry-" + documentId, Child = entry, Padding = new Thickness(0, Sp(2)), BorderThickness = new Thickness(0, 1, 0, 0) }
+            body.Children.Add(new Border { Name = "DocumentEntry-" + documentId, Child = entry, Padding = new Thickness(0, Sp(2)), BorderThickness = Insets("TopDividerThickness") }
                 .Brush(Border.BorderBrushProperty, "Border"));
         }
         if (_pamDocumentsPage?.HasMore == true)

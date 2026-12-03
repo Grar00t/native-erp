@@ -6,6 +6,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -291,21 +292,37 @@ public static class Tree
 
     public static bool Has(Window w, string name) => All(w).OfType<Control>().Any(c => c.Name == name);
 
-    /// <summary>Text the user can see: non-empty, visible, and not inside a disabled control.</summary>
-    public static IEnumerable<TextBlock> VisibleText(Window w) =>
+    private static IEnumerable<TextBlock> ShownText(Window w) =>
         All(w).OfType<TextBlock>().Where(t => !string.IsNullOrWhiteSpace(t.Text) && t.IsEffectivelyVisible
-                                               && t.IsEffectivelyEnabled && t.Bounds.Width > 0 && t.Bounds.Height > 0
-                                               && InViewport(t, w));
+                                               && t.Bounds.Width > 0 && t.Bounds.Height > 0);
 
-    /// <summary>Fully inside every scroll viewport above it, i.e. on screen in this frame.</summary>
-    public static bool InViewport(Visual v, Window w)
+    /// <summary>Text eligible for pixel sampling. Window overflow is left for the layout gate.</summary>
+    public static IEnumerable<TextBlock> VisibleText(Window w) =>
+        ShownText(w).Where(t => t.IsEffectivelyEnabled && InViewport(t, w));
+
+    /// <summary>Inspect partial overflow too; only content entirely scrolled away is omitted.</summary>
+    public static IEnumerable<TextBlock> LayoutText(Window w) =>
+        ShownText(w).Where(t => InScrollRegion(t, w, fullyVisible: false));
+
+    public static bool InViewport(Visual v, Window w) => InScrollRegion(v, w, fullyVisible: true);
+
+    private static bool InScrollRegion(Visual v, Window w, bool fullyVisible)
     {
         var b = Bounds(v, w);
-        if (b.Right > w.Bounds.Width + 0.5 || b.Bottom > w.Bounds.Height + 0.5) return false;
         foreach (var s in Avalonia.VisualTree.VisualExtensions.GetVisualAncestors(v).OfType<ScrollViewer>())
         {
             var sb = Bounds(s, w);
-            if (b.Y < sb.Y - 0.5 || b.Bottom > sb.Bottom + 0.5) return false;
+            if (fullyVisible)
+            {
+                if (b.Y < sb.Y - 0.5 || b.Bottom > sb.Bottom + 0.5) return false;
+            }
+            else
+            {
+                if (s.VerticalScrollBarVisibility != ScrollBarVisibility.Disabled && s.Extent.Height > s.Viewport.Height + 0.5
+                    && (b.Bottom <= sb.Y || b.Y >= sb.Bottom)) return false;
+                if (s.HorizontalScrollBarVisibility != ScrollBarVisibility.Disabled && s.Extent.Width > s.Viewport.Width + 0.5
+                    && (b.Right <= sb.X || b.X >= sb.Right)) return false;
+            }
         }
         return true;
     }

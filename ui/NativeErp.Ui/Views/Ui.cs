@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
@@ -9,7 +10,15 @@ namespace NativeErp.Ui.Views;
 /// <summary>Small builders so every view reads its colours, spacing and sizes from Theme/Tokens.axaml.</summary>
 internal static class Ui
 {
-    public static double Sp(int steps) => steps * 4; // 4 px grid
+    public static double TokenSize(string key) => (double)Application.Current!.FindResource(key)!;
+    public static CornerRadius Radius(string key) => (CornerRadius)Application.Current!.FindResource(key)!;
+    public static Thickness Insets(string key) => (Thickness)Application.Current!.FindResource(key)!;
+    public static double Sp(int steps) => steps * TokenSize("Space1");
+    public static double TypeSize(double size) => TokenSize(size switch
+    {
+        11 => "TypeCaption", 14 => "TypeBody", 18 => "TypeSubtitle", 22 => "TypeTitle", 27 => "TypeDisplay",
+        _ => throw new ArgumentOutOfRangeException(nameof(size), "Use the theme type scale."),
+    });
 
     public static T Brush<T>(this T c, AvaloniaProperty property, string token) where T : Control
     {
@@ -20,13 +29,13 @@ internal static class Ui
     public static TextBlock Text(string text, double size = 14, string brush = "TextPrimary",
                                  FontWeight weight = FontWeight.Normal, string? name = null)
     {
-        var t = new TextBlock { Text = text, FontSize = size, FontWeight = weight, TextWrapping = TextWrapping.Wrap };
+        var t = new TextBlock { Text = text, FontSize = TypeSize(size), FontWeight = weight, TextWrapping = TextWrapping.Wrap };
         if (name != null) t.Name = name;
         return t.Brush(TextBlock.ForegroundProperty, brush);
     }
 
     /// <summary>Simple stroke icons used in navigation. Geometry is vector-only; colour comes from theme tokens.</summary>
-    public static Control Icon(string name, string brush = "ChromeMuted", double size = 16)
+    public static Control Icon(string name, string brush = "ChromeMuted", double? size = null)
     {
         var data = name switch
         {
@@ -41,17 +50,17 @@ internal static class Ui
         };
         return new Avalonia.Controls.Shapes.Path
         {
-            Data = StreamGeometry.Parse(data), Width = size, Height = size, Stretch = Stretch.Uniform,
-            StrokeThickness = 1.4,
+            Data = StreamGeometry.Parse(data), Width = size ?? TokenSize("IconSize"), Height = size ?? TokenSize("IconSize"), Stretch = Stretch.Uniform,
+            StrokeThickness = TokenSize("IconStroke"),
         }.Brush(Avalonia.Controls.Shapes.Shape.StrokeProperty, brush);
     }
 
-    public static Border Card(Control child, string? name = null, double padding = 16)
+    public static Border Card(Control child, string? name = null, double? padding = null)
     {
         var b = new Border
         {
-            Child = child, Padding = new Thickness(padding), CornerRadius = new CornerRadius(4),
-            BorderThickness = new Thickness(1),
+            Child = child, Padding = padding.HasValue ? new Thickness(padding.Value) : Insets("SurfacePadding"),
+            CornerRadius = Radius(padding == 0 ? "RadiusTable" : "Radius"), BorderThickness = Insets("HairlineThickness"),
         };
         if (name != null) b.Name = name;
         return b.Brush(Border.BackgroundProperty, "Surface").Brush(Border.BorderBrushProperty, "Border");
@@ -97,7 +106,7 @@ internal static class Ui
         }
         s.MaxWidth = 640;
         s.HorizontalAlignment = HorizontalAlignment.Left;
-        var card = Card(s, name, 32);
+        var card = Card(s, name, Sp(8));
         card.HorizontalAlignment = HorizontalAlignment.Stretch;
         return card;
     }
@@ -115,7 +124,8 @@ internal static class Ui
     {
         var t = new TextBlock
         {
-            Text = text, FontSize = size, FontWeight = weight, TextTrimming = TextTrimming.CharacterEllipsis,
+            Text = text, FontSize = TypeSize(size), FontWeight = weight, TextTrimming = TextTrimming.CharacterEllipsis,
+            LineHeight = size == 14 ? TokenSize("BodyLineHeight") : double.NaN,
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(Sp(3), 0),
             TextAlignment = numeric ? TextAlignment.Right : TextAlignment.Left,
         };
@@ -123,9 +133,10 @@ internal static class Ui
         {
             // Amounts and codes are left-to-right runs inside Arabic layouts.
             t.FlowDirection = FlowDirection.LeftToRight;
+            t.FontFamily = (FontFamily)Application.Current!.FindResource("MonoFont")!;
             t.TextAlignment = Loc.Current == Lang.Ar ? TextAlignment.Left : TextAlignment.Right;
         }
-        if (!numeric && text.Length > 0) ToolTip.SetTip(t, text); // full text stays reachable when a narrow column trims it
+        if (text.Length > 0) ToolTip.SetTip(t, text); // full text stays reachable when a narrow column trims it
         Grid.SetColumn(t, column);
         return t.Brush(TextBlock.ForegroundProperty, brush);
     }

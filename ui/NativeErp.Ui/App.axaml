@@ -7,9 +7,6 @@
       <ResourceDictionary.MergedDictionaries>
         <ResourceInclude Source="avares://NativeErp.Ui/Theme/Tokens.axaml" />
       </ResourceDictionary.MergedDictionaries>
-      <FontFamily x:Key="UiFont">fonts:Inter#Inter, avares://NativeErp.Ui/Assets/Fonts#Noto Sans Arabic</FontFamily>
-      <!-- Identifiers and amounts (TAG, SERIAL #, P.O., S/LOC, COST): one bundled monospace family. -->
-      <FontFamily x:Key="MonoFont">avares://NativeErp.Ui/Assets/Fonts#Noto Sans Mono, avares://NativeErp.Ui/Assets/Fonts#Noto Sans Arabic</FontFamily>
     </ResourceDictionary>
   </Application.Resources>
   <Application.Styles>
@@ -19,8 +16,8 @@
     </Style>
     <Style Selector="TextBox">
       <Setter Property="FontSize" Value="{StaticResource TypeBody}" />
-      <Setter Property="Height" Value="36" />
-      <Setter Property="Padding" Value="10,0" />
+      <Setter Property="Height" Value="{StaticResource ControlHeight}" />
+      <Setter Property="Padding" Value="{StaticResource ControlPadding}" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <!-- Control boundaries use ink2 (>= 3:1); hairline is for decorative dividers only. -->
@@ -29,6 +26,8 @@
       <Setter Property="CornerRadius" Value="{StaticResource RadiusSmall}" />
     </Style>
     <Style Selector="ComboBox">
+      <Setter Property="FontSize" Value="{StaticResource TypeBody}" />
+      <Setter Property="Padding" Value="{StaticResource ControlPadding}" />
       <Setter Property="BorderBrush" Value="{DynamicResource ControlBorder}" />
       <Setter Property="CornerRadius" Value="{StaticResource RadiusSmall}" />
     </Style>
@@ -36,10 +35,10 @@
       <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
     </Style>
     <Style Selector="ListBox.table">
-      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Background" Value="{StaticResource Transparent}" />
     </Style>
     <Style Selector="ListBox.table ListBoxItem">
-      <Setter Property="Padding" Value="0" />
+      <Setter Property="Padding" Value="{StaticResource NoPadding}" />
       <Setter Property="MinHeight" Value="0" />
     </Style>
     <!-- Selected and hovered rows use the Selection token so secondary text keeps 4.5:1. -->
@@ -53,16 +52,17 @@
       <Setter Property="Background" Value="{DynamicResource Selection}" />
     </Style>
     <Style Selector="ComboBox">
-      <Setter Property="Height" Value="36" />
+      <Setter Property="Height" Value="{StaticResource ControlHeight}" />
     </Style>
     <Style Selector="Button">
+      <Setter Property="FontSize" Value="{StaticResource TypeBody}" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.primary">
-      <Setter Property="Height" Value="36" />
+      <Setter Property="Height" Value="{StaticResource ControlHeight}" />
       <Setter Property="Background" Value="{DynamicResource Accent}" />
       <Setter Property="Foreground" Value="{DynamicResource AccentText}" />
-      <Setter Property="Padding" Value="16,0" />
+      <Setter Property="Padding" Value="{StaticResource PrimaryControlPadding}" />
       <Setter Property="CornerRadius" Value="{StaticResource RadiusSmall}" />
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
@@ -71,21 +71,21 @@
       <Setter Property="Foreground" Value="{DynamicResource AccentText}" />
     </Style>
     <Style Selector="Button.secondary">
-      <Setter Property="Height" Value="36" />
+      <Setter Property="Height" Value="{StaticResource ControlHeight}" />
       <Setter Property="Background" Value="{DynamicResource Surface}" />
       <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Border}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="Padding" Value="12,0" />
+      <Setter Property="BorderThickness" Value="{StaticResource HairlineThickness}" />
+      <Setter Property="Padding" Value="{StaticResource ControlPadding}" />
       <Setter Property="CornerRadius" Value="{StaticResource RadiusSmall}" />
     </Style>
     <Style Selector="Button.nav">
-      <Setter Property="Height" Value="40" />
-      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Height" Value="{StaticResource NavRowHeight}" />
+      <Setter Property="Background" Value="{StaticResource Transparent}" />
       <Setter Property="Foreground" Value="{DynamicResource ChromeMuted}" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Left" />
-      <Setter Property="Padding" Value="12,0" />
+      <Setter Property="Padding" Value="{StaticResource ControlPadding}" />
       <Setter Property="CornerRadius" Value="{StaticResource RadiusSmall}" />
     </Style>
     <Style Selector="Button.nav:pointerover /template/ ContentPresenter">
@@ -100,25 +100,25 @@
     <!-- Keyboard focus is a visible ring, independent of the hover fill. -->
     <Style Selector="Button.nav:focus-visible">
       <Setter Property="BorderBrush" Value="{DynamicResource FocusRing}" />
-      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderThickness" Value="{StaticResource HairlineThickness}" />
     </Style>
     <Style Selector="Button.chip">
-      <Setter Property="Height" Value="28" />
-      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Height" Value="{StaticResource ChipHeight}" />
+      <Setter Property="Background" Value="{StaticResource Transparent}" />
       <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Border}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="Padding" Value="12,0" />
+      <Setter Property="BorderThickness" Value="{StaticResource HairlineThickness}" />
+      <Setter Property="Padding" Value="{StaticResource ControlPadding}" />
       <Setter Property="CornerRadius" Value="{StaticResource RadiusSmall}" />
       <Setter Property="FontSize" Value="{StaticResource TypeCaption}" />
     </Style>
     <Style Selector="Button.overviewcard">
-      <Setter Property="MinHeight" Value="88" />
+      <Setter Property="MinHeight" Value="{StaticResource OverviewCardMinHeight}" />
       <Setter Property="Background" Value="{DynamicResource Surface}" />
       <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Border}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="Padding" Value="16" />
+      <Setter Property="BorderThickness" Value="{StaticResource HairlineThickness}" />
+      <Setter Property="Padding" Value="{StaticResource SurfacePadding}" />
       <Setter Property="CornerRadius" Value="{StaticResource Radius}" />
     </Style>
     <Style Selector="Button.chip.active">

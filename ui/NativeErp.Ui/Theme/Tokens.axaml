@@ -18,13 +18,35 @@
   <sys:Double x:Key="DetailWidth">320</sys:Double>
   <sys:Double x:Key="RowHeight">32</sys:Double>
   <sys:Double x:Key="RowHeightCompact">28</sys:Double>
+  <sys:Double x:Key="ControlHeight">36</sys:Double>
+  <sys:Double x:Key="NavRowHeight">40</sys:Double>
+  <sys:Double x:Key="ChipHeight">28</sys:Double>
+  <sys:Double x:Key="OverviewCardMinHeight">88</sys:Double>
+  <sys:Double x:Key="BrandMarkSize">28</sys:Double>
+  <sys:Double x:Key="IconSize">16</sys:Double>
+  <sys:Double x:Key="SmallIconSize">12</sys:Double>
+  <sys:Double x:Key="IconStroke">1.4</sys:Double>
+  <sys:Double x:Key="BorderWidth">1</sys:Double>
+  <Thickness x:Key="ControlPadding">12,0</Thickness>
+  <Thickness x:Key="PrimaryControlPadding">16,0</Thickness>
+  <Thickness x:Key="SurfacePadding">16</Thickness>
+  <Thickness x:Key="NoPadding">0</Thickness>
+  <Thickness x:Key="HairlineThickness">1</Thickness>
+  <Thickness x:Key="TableDividerThickness">0,0,0,1</Thickness>
+  <Thickness x:Key="TopDividerThickness">0,1,0,0</Thickness>
   <!-- Radii: 4 surfaces, 2 controls, 0 tables. Elevation by tone, no shadows. -->
   <CornerRadius x:Key="Radius">4</CornerRadius>
   <CornerRadius x:Key="RadiusSmall">2</CornerRadius>
+  <CornerRadius x:Key="RadiusTable">0</CornerRadius>
+
+  <FontFamily x:Key="UiFont">fonts:Inter#Inter, avares://NativeErp.Ui/Assets/Fonts#Noto Sans Arabic</FontFamily>
+  <FontFamily x:Key="MonoFont">avares://NativeErp.Ui/Assets/Fonts#Noto Sans Mono, avares://NativeErp.Ui/Assets/Fonts#Noto Sans Arabic</FontFamily>
+  <SolidColorBrush x:Key="Transparent" Color="Transparent" />
 
   <!-- Type scale 11 / 14 / 18 / 22 / 27. -->
   <sys:Double x:Key="TypeCaption">11</sys:Double>
   <sys:Double x:Key="TypeBody">14</sys:Double>
+  <sys:Double x:Key="BodyLineHeight">24</sys:Double>
   <sys:Double x:Key="TypeSubtitle">18</sys:Double>
   <sys:Double x:Key="TypeTitle">22</sys:Double>
   <sys:Double x:Key="TypeDisplay">27</sys:Double>

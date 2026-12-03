@@ -378,6 +378,7 @@ public static class Loc
         ["pam.empty.dept.title"] = ("No departments yet", "لا توجد إدارات بعد"),
         ["pam.empty.dept.body"] = ("A PAM administrator adds departments and their locations, then imports the department spreadsheets.", "يضيف مسؤول PAM الإدارات ومواقعها ثم يستورد ملفات الإدارات."),
         ["pam.empty.exceptions"] = ("No open exceptions. Start an inventory session to count a room.", "لا توجد استثناءات مفتوحة. ابدأ جلسة جرد لعدّ غرفة."),
+        ["pam.error.caption"] = ("The request could not be completed.", "تعذّر إكمال الطلب."),
         ["pam.empty.awaiting"] = ("No transfers awaiting approval.", "لا توجد عمليات نقل بانتظار الاعتماد."),
         ["pam.empty.approvals"] = ("Nothing awaits your approval.", "لا شيء بانتظار اعتمادك."),
         ["pam.empty.transfers"] = ("No open transfer requests.", "لا توجد طلبات نقل مفتوحة."),

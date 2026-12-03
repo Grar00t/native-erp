@@ -23,7 +23,9 @@ namespace NativeErp.Ui.Tests;
 public class ScreenTests(ITestOutputHelper log)
 {
     public static IEnumerable<object[]> Screens() =>
-        new[] { "shell-empty", "home-clerk", "records", "purchasing-viewer", "accounts", "pam-overview", "pam-department", "pam-inspector-documents", "pam-exceptions", "pam-session", "pdf-inspector", "image-processing" }
+        new[] { "shell-empty", "home-clerk", "records", "purchasing-viewer", "accounts", "pam-overview", "pam-department", "pam-inspector-documents", "pam-exceptions", "pam-session", "pam-register", "pam-awaiting",
+                "pam-overview-compact", "pam-department-compact", "pam-inspector-documents-compact",
+                "pam-exceptions-compact", "pam-session-compact", "pam-register-compact", "pam-awaiting-compact", "pdf-inspector", "image-processing" }
             .Select(s => new object[] { s });
 
     /// <summary>The window to capture and how to close everything it opened.</summary>
@@ -60,6 +62,7 @@ public class ScreenTests(ITestOutputHelper log)
             var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(evidence))).ToLowerInvariant();
             seed.PamDocumentAdd(Workspace.Company, asset, "TRANSFER", "pam-documents/evidence.txt", hash);
         }
+        if (screen == "pam-awaiting") PamVisualTests.AwaitingTransfer(w);
         var user = screen switch
         {
             "home-clerk" => Workspace.Clerk, "purchasing-viewer" => Workspace.Viewer,
@@ -71,6 +74,13 @@ public class ScreenTests(ITestOutputHelper log)
             case "records": win.Navigate(Page.Records); Shots.Rows(win); win.Select("TEST-C-1"); Shots.Rows(win); break;
             case "purchasing-viewer": win.Navigate(Page.Purchasing); win.Select("TEST-PO-2"); break;
             case "accounts": win.Navigate(Page.Accounts); break;
+            case "pam-awaiting":
+                win.Navigate(Page.Assets); win.PamSelectQueue("awaiting"); PamWait(win);
+                _ = win.PamSelect(win.PamRows.Single().Id); PamWait(win);
+                break;
+            case "pam-register":
+                win.Navigate(Page.Assets); win.PamSelectQueue("register"); PamWait(win);
+                break;
             case "pam-overview":
                 win.Navigate(Page.Assets); win.PamSelectQueue("overview"); PamWait(win);
                 break;
@@ -135,6 +145,32 @@ public class ScreenTests(ITestOutputHelper log)
         }
     }
 
+    internal static List<string> LayoutIssues(Window win)
+    {
+        var issues = new List<string>();
+        foreach (var t in Tree.LayoutText(win))
+        {
+            var tb = Tree.Bounds(t, win);
+            var container = t.GetVisualAncestors().OfType<Decorator>().FirstOrDefault() ?? (Visual)win;
+            var cb = Tree.Bounds(container, win);
+            const double tol = 0.5;
+            if (tb.X < cb.X - tol || tb.Y < cb.Y - tol || tb.Right > cb.Right + tol || tb.Bottom > cb.Bottom + tol)
+                issues.Add($"'{t.Text}' {tb} outside {container.GetType().Name} {cb}");
+            if (t.TextLayout.TextLines.Any(l => l.HasCollapsed) && ToolTip.GetTip(t) is null)
+                issues.Add($"'{t.Text}' is truncated");
+            if (t.TextLayout.Width > t.Bounds.Width + tol || t.TextLayout.Height > t.Bounds.Height + tol)
+                issues.Add($"'{t.Text}' text layout {t.TextLayout.Width:F1}x{t.TextLayout.Height:F1} exceeds its allocated {t.Bounds.Width:F1}x{t.Bounds.Height:F1}");
+            var scrolls = t.GetVisualAncestors().OfType<ScrollViewer>().ToArray();
+            var horizontalScroll = scrolls.Any(s => s.HorizontalScrollBarVisibility != ScrollBarVisibility.Disabled && s.Extent.Width > s.Viewport.Width + tol);
+            var verticalScroll = scrolls.Any(s => s.VerticalScrollBarVisibility != ScrollBarVisibility.Disabled && s.Extent.Height > s.Viewport.Height + tol);
+            if (!horizontalScroll && (tb.Right > win.Bounds.Width + tol || tb.X < -tol))
+                issues.Add($"'{t.Text}' outside the window horizontally");
+            if (!verticalScroll && (tb.Bottom > win.Bounds.Height + tol || tb.Y < -tol))
+                issues.Add($"'{t.Text}' outside the window vertically");
+        }
+        return issues;
+    }
+
     [AvaloniaTheory]
     [MemberData(nameof(Screens))]
     public void Screen_renders_and_passes_pixel_and_layout_checks(string screen)
@@ -145,53 +181,45 @@ public class ScreenTests(ITestOutputHelper log)
         foreach (var (theme, tname) in new[] { (ThemeVariant.Light, "light"), (ThemeVariant.Dark, "dark") })
         {
             using var w = new Workspace();
-            var (win, close) = Open(w, screen, lang, theme);
-            var name = $"{screen}-{(lang == Lang.En ? "en" : "ar")}-{tname}";
-            Shots.Save(win, name);
-            var frame = Shots.Frame(win);
-            width = win.Bounds.Width;
-            if (screen == "home-clerk") AssertNavAssociationPixels(win, frame, name);
-
-            // Contrast from pixels: body text >= 4.5:1, large text (>= 18 px) >= 3:1.
-            var failures = new List<string>();
-            double minimum = double.MaxValue;
-            foreach (var t in Tree.VisibleText(win))
+            var compact = screen.EndsWith("-compact", StringComparison.Ordinal);
+            using var preferences = new PreferenceScope(w.Dir, compact);
+            var scenario = compact ? screen[..^8] : screen;
+            var (win, close) = Open(w, scenario, lang, theme);
+            try
             {
-                var b = Tree.Bounds(t, win);
-                var rect = new PixelRect((int)Math.Floor(b.X), (int)Math.Floor(b.Y), (int)Math.Ceiling(b.Width), (int)Math.Ceiling(b.Height));
-                var (_, _, ratio) = Pixels.TextContrast(frame, rect);
-                var need = t.FontSize >= 18 ? 3.0 : 4.5;
-                minimum = Math.Min(minimum, ratio);
-                if (ratio < need) failures.Add($"{t.Text} {ratio:F2} < {need}");
-            }
-            log.WriteLine($"{name}: min sampled contrast {minimum:F2}");
-            Assert.True(failures.Count == 0, $"{name} contrast: " + string.Join("; ", failures));
+                var name = $"{screen}-{(lang == Lang.En ? "en" : "ar")}-{tname}";
+                Shots.Save(win, name);
+                var frame = Shots.Frame(win);
+                width = win.Bounds.Width;
+                if (screen == "home-clerk") AssertNavAssociationPixels(win, frame, name);
 
-            // Layout: every text bound lies inside its container, and no visible text is ellipsized.
-            var layout = new List<string>();
-            foreach (var t in Tree.VisibleText(win))
-            {
-                var tb = Tree.Bounds(t, win);
-                var container = t.GetVisualAncestors().OfType<Decorator>().FirstOrDefault()
-                                ?? (Visual)win;
-                var cb = Tree.Bounds(container, win);
-                const double tol = 0.5;
-                if (tb.X < cb.X - tol || tb.Y < cb.Y - tol || tb.Right > cb.Right + tol || tb.Bottom > cb.Bottom + tol)
-                    layout.Add($"'{t.Text}' {tb} outside {container.GetType().Name} {cb}");
-                if (t.TextLayout.TextLines.Any(l => l.HasCollapsed) && ToolTip.GetTip(t) is null)
-                    layout.Add($"'{t.Text}' is truncated");
-                if (tb.Right > win.Bounds.Width + tol || tb.X < -tol)
-                    layout.Add($"'{t.Text}' outside the window");
-            }
-            Assert.True(layout.Count == 0, $"{name} layout: " + string.Join("; ", layout));
+                // Contrast from pixels: body text >= 4.5:1, large text (>= 18 px) >= 3:1.
+                var failures = new List<string>();
+                double minimum = double.MaxValue;
+                foreach (var t in Tree.VisibleText(win))
+                {
+                    var b = Tree.Bounds(t, win);
+                    var rect = new PixelRect((int)Math.Floor(b.X), (int)Math.Floor(b.Y), (int)Math.Ceiling(b.Width), (int)Math.Ceiling(b.Height));
+                    var (_, _, ratio) = Pixels.TextContrast(frame, rect);
+                    var need = t.FontSize >= 18 ? 3.0 : 4.5;
+                    minimum = Math.Min(minimum, ratio);
+                    if (ratio < need) failures.Add($"{t.Text} {ratio:F2} < {need}");
+                }
+                log.WriteLine($"{name}: min sampled contrast {minimum:F2}");
+                Assert.True(failures.Count == 0, $"{name} contrast: " + string.Join("; ", failures));
 
-            if (tname == "light")
-                geometry[lang] = Tree.All(win).OfType<Control>()
-                    // Virtualized rows are realized on demand; their list container is compared instead.
-                    .Where(c => c.Name != null && !c.Name.StartsWith("Row-") && c.TemplatedParent == null && c.IsEffectivelyVisible
-                                && c is Border or Grid or ScrollViewer or TextBox or UniformGrid)
-                    .GroupBy(c => c.Name!).ToDictionary(g => g.Key, g => Tree.Bounds(g.First(), win));
-            close();
+                // Layout: every text bound lies inside its container, and no visible text is ellipsized.
+                var layout = LayoutIssues(win);
+                Assert.True(layout.Count == 0, $"{name} layout: " + string.Join("; ", layout));
+
+                if (tname == "light")
+                    geometry[lang] = Tree.All(win).OfType<Control>()
+                        // Virtualized rows are realized on demand; their list container is compared instead.
+                        .Where(c => c.Name != null && !c.Name.StartsWith("Row-") && c.TemplatedParent == null && c.IsEffectivelyVisible
+                                    && c is Border or Grid or ScrollViewer or TextBox or UniformGrid)
+                        .GroupBy(c => c.Name!).ToDictionary(g => g.Key, g => Tree.Bounds(g.First(), win));
+            }
+            finally { close(); }
         }
 
         // Mirror: each named container in AR sits at W - (x + w) of its EN position with the same width.
