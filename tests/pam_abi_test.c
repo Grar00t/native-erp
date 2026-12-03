@@ -15,6 +15,7 @@ extern char *erp_pam_page(Store *, const char *, const char *, const char *, con
 extern char *erp_pam_asset(Store *, const char *, const char *, int64_t);
 extern char *erp_pam_session(Store *, const char *, const char *, int64_t);
 extern char *erp_pam_batch_lines(Store *, const char *, const char *, int64_t);
+extern char *erp_pam_draft_batch(Store *, const char *, const char *, const char *);
 extern void erp_free(char *);
 extern int erp_bulk_begin(Store *, const char *);
 extern int erp_bulk_end(Store *, int);
@@ -190,6 +191,10 @@ int main(int argc, char **argv) {
     CHECK(json_number(&s, page(&s, "reader", "", "lookups"), "$.rows[0].rows", 0, 1));
     CHECK(sqlite3_set_authorizer(s.db, NULL, NULL) == SQLITE_OK);
 
+    /* A foreign department can own equipment in this room; room access must not reveal it. */
+    int64_t private_at_a = asset(&s, "C", 4, "PRIVATE-AT-A", "1.AA.01.001", "Private maker");
+    CHECK(private_at_a > 0);
+    CHECK(json_number(&s, erp_pam_asset(&s, "reader", "ABI", private_at_a), "$.asset", 1, 0));
     /* Inventory session identifiers do not bypass the location's membership scope. */
     int64_t own_session = pam_session_open(&s, "scanner", "ABI", "1.AA.01.001");
     int64_t hidden_session = pam_session_open(&s, "admin", "ABI", "1.CC.01.001");
@@ -200,6 +205,17 @@ int main(int argc, char **argv) {
     CHECK(json_number(&s, erp_pam_session(&s, "reader", "ABI", hidden_session), "$.found", 1, 0));
     CHECK(json_number(&s, erp_pam_session(&s, "reader", "ABI", own_session), "$.open", 1, 1));
     CHECK(json_number(&s, erp_pam_session(&s, "outsider", "ABI", own_session), "$.open", 1, 0));
+    CHECK(json_number(&s, erp_pam_session(&s, "reader", "ABI", own_session), "$.missing", 1, 1));
+    CHECK(pam_scan(&s, "admin", "ABI", own_session, "PRIVATE-AT-A", "test") == PAM_SCAN_FOUND);
+    CHECK(json_number(&s, erp_pam_session(&s, "reader", "ABI", own_session), "$.found", 1, 0));
+    CHECK(pam_scan(&s, "admin", "ABI", own_session, "TAG-C", "test") == PAM_SCAN_UNEXPECTED);
+    CHECK(pam_scan(&s, "admin", "ABI", own_session, "UNREGISTERED", "test") == PAM_SCAN_NOT_IN_REGISTER);
+    CHECK(json_number(&s, erp_pam_session(&s, "reader", "ABI", own_session), "$.unexpected", 1, 1));
+    CHECK(json_text(&s, erp_pam_session(&s, "reader", "ABI", own_session), "$.unexpected[0].tag", "UNREGISTERED"));
+    int64_t incoming_session = pam_session_open(&s, "admin", "ABI", "1.BB.01.001");
+    CHECK(incoming_session > 0);
+    CHECK(pam_scan(&s, "admin", "ABI", incoming_session, "TAG-A", "test") == PAM_SCAN_UNEXPECTED);
+    CHECK(json_number(&s, erp_pam_session(&s, "dest", "ABI", incoming_session), "$.unexpected", 1, 1));
 
     /* Keyset pages remain bounded and progress only through accessible rows. */
     CHECK(json_number(&s, erp_pam_page(&s, "admin", "ABI", "", "register", "", 0, 1), "$.rows", 1, 1));
@@ -242,13 +258,30 @@ int main(int argc, char **argv) {
     CHECK(summary_is(&s, "dest", "B", "ready", 1));
     CHECK(summary_is(&s, "admin", "", "ready", 1));
     CHECK(pam_summary_reconcile(&s, "admin", "ABI", &drift) && drift == 0);
+    /* The newest accessible draft is queried directly, beyond the first 500 batch rows. */
+    CHECK(erp_bulk_begin(&s, "admin"));
+    int64_t newest = 0;
+    for (int i = 0; i < 505; ++i)
+        newest = pam_batch_create(&s, "admin", "ABI", "API");
+    CHECK(newest > 500);
+    CHECK(erp_bulk_end(&s, 1));
+    CHECK(json_number(&s, erp_pam_draft_batch(&s, "admin", "ABI", ""), "$", 1, 1));
+    CHECK(json_number(&s, erp_pam_draft_batch(&s, "admin", "ABI", ""), "$[0].id", 0, newest));
+    CHECK(json_number(&s, erp_pam_draft_batch(&s, "outsider", "ABI", ""), "$", 1, 0));
+    CHECK(access_user_add(&s, "admin", "private-admin", "") &&
+          access_grant(&s, "admin", "private-admin", "ABI", "pam_admin"));
+    CHECK(pam_member_add(&s, "admin", "ABI", "C", "private-admin", "pam_admin"));
+    CHECK(pam_batch_create(&s, "private-admin", "ABI", "API") > newest);
+    CHECK(json_number(&s, erp_pam_draft_batch(&s, "admin", "ABI", "A"), "$[0].id", 0, newest));
+    CHECK(json_number(&s, erp_pam_draft_batch(&s, "admin", "OTHER", ""), "$", 1, 0));
+
     /* Invalid page sizes must remain bounded, including when more rows exist than the cap. */
     CHECK(erp_bulk_begin(&s, "admin"));
     int imported = 0;
     for (int i = 0; i < 501; ++i) {
         char tag[32];
         snprintf(tag, sizeof tag, "PAGED-%03d", i);
-        imported += asset(&s, "A", i + 4, tag, "1.AA.01.001", "Visible maker") > 0;
+        imported += asset(&s, "A", i + 5, tag, "1.AA.01.001", "Visible maker") > 0;
     }
     CHECK(imported == 501);
     CHECK(erp_bulk_end(&s, 1));

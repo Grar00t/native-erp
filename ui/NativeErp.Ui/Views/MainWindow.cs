@@ -45,6 +45,11 @@ public sealed partial class MainWindow : Window
     private bool _companyFormOpen, _contractFormOpen, _orderFormOpen;
     private HashSet<string> _perms = new();
     private HashSet<string> _workspacePerms = new();
+    private IReadOnlyList<Company> _companies = Array.Empty<Company>();
+    private IReadOnlyDictionary<string, HashSet<string>> _companyPermissions = new Dictionary<string, HashSet<string>>();
+    private bool _initializing = true, _initializingSlow, _closed;
+    private Task? _permissionLoading;
+    private int _permissionGeneration;
 
     // Records list: virtualized, filled page by page off the UI thread.
     private readonly ObservableCollection<RecordRow> _rows = new();
@@ -64,10 +69,19 @@ public sealed partial class MainWindow : Window
         MinHeight = 720;
         this.Brush(BackgroundProperty, "Canvas");
         FontFamily = (FontFamily)Application.Current!.FindResource("UiFont")!;
-        Open();
+        Initialization = Open();
         KeyDown += OnKey;
-        // Dispose waits on the store lock, so an in-flight page fetch on a worker finishes first.
-        Closed += (_, _) => { _generation++; _store?.Dispose(); _store = null; };
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            _generation++;
+            _permissionGeneration++;
+            PamInvalidateReads();
+            var store = _store;
+            _store = null;
+            // Native disposal takes the same mutex as reads; never wait for it on the UI thread.
+            if (store != null) _ = Task.Run(store.Dispose);
+        };
         Rebuild();
     }
 
@@ -79,35 +93,103 @@ public sealed partial class MainWindow : Window
     public IReadOnlyList<RecordRow> LoadedRows => _rows;
     public bool HasMoreRows => _lastPage?.HasMore == true;
     public Task? Loading => _loading;
+    public Task Initialization { get; }
 
-    private void Open()
+    private sealed record WindowData(ErpStore Store, IReadOnlyList<Company> Companies,
+        HashSet<string> WorkspacePermissions, IReadOnlyDictionary<string, HashSet<string>> Permissions);
+
+    private static WindowData ReadWindowData(ErpStore store)
     {
-        try { _store = new ErpStore(_path, _user); _status = ""; }
-        catch (Exception e) { _store = null; _status = e.Message; }
-        var companies = Companies();
-        if (companies.Count > 0 && companies.All(c => c.Code != _company)) _company = companies[0].Code;
-        RefreshPermissions();
-        // A user whose only module is PAM starts there instead of on a page they cannot read.
-        if (!Can("purchasing.view") && Can("pam.view")) _page = Page.Assets;
+        var companies = store.Companies();
+        return new WindowData(store, companies, store.Permissions("*"),
+            companies.ToDictionary(c => c.Code, c => store.Permissions(c.Code)));
+    }
+
+    private void ApplyWindowData(WindowData data)
+    {
+        _companies = data.Companies;
+        _workspacePerms = data.WorkspacePermissions;
+        _companyPermissions = data.Permissions;
+        ApplyPermissions();
+    }
+
+    private void ApplyPermissions() => _perms = _companyPermissions.TryGetValue(_company, out var p) ? p : _workspacePerms;
+
+    private Task Open()
+    {
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task.Run(() =>
+        {
+            var store = new ErpStore(_path, _user);
+            try { return ReadWindowData(store); }
+            catch { store.Dispose(); throw; }
+        }).ContinueWith(t => Dispatcher.UIThread.Post(() =>
+        {
+            try
+            {
+                if (_closed)
+                {
+                    if (t.IsCompletedSuccessfully) _ = Task.Run(t.Result.Store.Dispose);
+                    return;
+                }
+                _initializing = false;
+                if (t.IsFaulted) _status = t.Exception!.GetBaseException().Message;
+                else
+                {
+                    _store = t.Result.Store;
+                    if (t.Result.Companies.Count > 0 && t.Result.Companies.All(c => c.Code != _company))
+                        _company = t.Result.Companies[0].Code;
+                    ApplyWindowData(t.Result);
+                    _status = "";
+                    if (!Can("purchasing.view") && Can("pam.view")) _page = Page.Assets;
+                }
+                Rebuild();
+            }
+            finally { done.TrySetResult(); }
+        }), TaskScheduler.Default);
+        Task.Delay(150).ContinueWith(_ => Dispatcher.UIThread.Post(() =>
+        {
+            if (_initializing && !_closed) { _initializingSlow = true; Rebuild(); }
+        }), TaskScheduler.Default);
+        return done.Task;
     }
 
     private void RefreshPermissions()
     {
         try
         {
-            _workspacePerms = _store?.Permissions("*") ?? new();
-            _perms = _company.Length > 0 ? _store?.Permissions(_company) ?? new() : _workspacePerms;
+            if (_store != null) ApplyWindowData(ReadWindowData(_store));
         }
         catch (ErpException) { _perms = new(); _workspacePerms = new(); }
     }
 
+    private Task RefreshPermissionsAsync()
+    {
+        if (_store == null || _closed) return Task.CompletedTask;
+        var store = _store; var company = _company; var generation = ++_permissionGeneration;
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _permissionLoading = done.Task;
+        Task.Run(() => ReadWindowData(store)).ContinueWith(t => Dispatcher.UIThread.Post(() =>
+        {
+            try
+            {
+                if (_closed || company != _company || generation != _permissionGeneration) return;
+                if (t.IsFaulted)
+                {
+                    _perms = new(); _workspacePerms = new();
+                    _status = t.Exception!.GetBaseException().Message;
+                }
+                else ApplyWindowData(t.Result);
+                Rebuild();
+            }
+            finally { done.TrySetResult(); }
+        }), TaskScheduler.Default);
+        return done.Task;
+    }
+
     public bool Can(string permission) => _perms.Contains(permission);
 
-    private IReadOnlyList<Company> Companies()
-    {
-        try { return _store?.Companies() ?? Array.Empty<Company>(); }
-        catch (ErpException) { return Array.Empty<Company>(); }
-    }
+    private IReadOnlyList<Company> Companies() => _companies;
 
     public void SetLanguage(Lang lang)
     {
@@ -124,8 +206,21 @@ public sealed partial class MainWindow : Window
     }
     public bool CompactDensity => _compactDensity;
 
-    public void Navigate(Page page) { _page = page; _selectedRef = null; _pamDirty = true; _status = ""; Rebuild(); }
-    public void SelectCompany(string code) { _company = code; _selectedRef = null; _pamDept = ""; _pamWorkspaceDept = ""; _pamDirty = true; PamShellInvalidate(); RefreshPermissions(); Rebuild(); }
+    public void Navigate(Page page) { _page = page; _selectedRef = null; PamInvalidateSelection(); _pamDirty = true; _status = ""; Rebuild(); }
+    public void SelectCompany(string code)
+    {
+        _company = code;
+        _selectedRef = null;
+        _pamDept = "";
+        _pamWorkspaceDept = "";
+        _pamSession = 0;
+        _pamScanResult = "";
+        _pamScanTag = "";
+        PamInvalidateReads();
+        ApplyPermissions();
+        _ = RefreshPermissionsAsync();
+        Rebuild();
+    }
     public void SetSearch(string term)
     {
         _term = term;
@@ -192,6 +287,7 @@ public sealed partial class MainWindow : Window
     // ---- layout ----------------------------------------------------------------------------
     public void Rebuild()
     {
+        if (_closed) return;
         FlowDirection = Loc.Current == Lang.Ar ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
         Title = Loc.T("app");
         var root = new Grid { Name = "Root" };
@@ -282,7 +378,9 @@ public sealed partial class MainWindow : Window
         NavKeys(image, items);
         items.Children.Add(pdf);
         items.Children.Add(image);
-        var footer = Text(Loc.T("user.label", _user), 11, "ChromeMuted", name: "UserLabel");
+        var userValue = LtrText(_user, 11, "ChromeMuted");
+        userValue.Name = "UserLabel";
+        var footer = Stack(Sp(1), Text(Loc.T("user.caption"), 11, "ChromeMuted"), userValue);
         footer.Margin = new Thickness(Sp(5), 0, Sp(5), Sp(4));
         footer.VerticalAlignment = VerticalAlignment.Bottom;
         var g = new Grid { Name = "Nav" };
@@ -305,7 +403,25 @@ public sealed partial class MainWindow : Window
             var combo = new ComboBox
             {
                 Name = "CompanySwitcher", Width = 280, VerticalAlignment = VerticalAlignment.Center,
-                ItemsSource = companies.Select(c => $"{c.Name} · {c.Code}").ToList(),
+                ItemsSource = companies,
+                ItemTemplate = new FuncDataTemplate<Company>((item, _) =>
+                {
+                    var name = LtrText(item?.Name ?? "");
+                    name.TextWrapping = TextWrapping.NoWrap;
+                    name.TextTrimming = TextTrimming.CharacterEllipsis;
+                    ToolTip.SetTip(name, item?.Name ?? "");
+                    var code = LtrText(item?.Code ?? "", 11, "TextSecondary");
+                    code.MaxWidth = Sp(24);
+                    code.Margin = new Thickness(Sp(2), 0, 0, 0);
+                    code.TextWrapping = TextWrapping.NoWrap;
+                    code.TextTrimming = TextTrimming.CharacterEllipsis;
+                    ToolTip.SetTip(code, item?.Code ?? "");
+                    var line = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+                    line.Children.Add(name);
+                    Grid.SetColumn(code, 1);
+                    line.Children.Add(code);
+                    return line;
+                }),
                 SelectedIndex = Math.Max(0, companies.ToList().FindIndex(c => c.Code == _company)),
             };
             combo.SelectionChanged += (_, _) =>
@@ -365,6 +481,11 @@ public sealed partial class MainWindow : Window
         page.RowDefinitions.Add(new RowDefinition(1, GridUnitType.Star));
         void Put(Control c, int row, double gap = 24) { c.Margin = new Thickness(0, 0, 0, row < 3 ? gap : 0); Grid.SetRow(c, row); page.Children.Add(c); }
 
+        if (_initializing)
+        {
+            Put(_initializingSlow ? PamSkeleton("WorkspaceSkeleton") : new Border { Height = RowHeight }, 3);
+            return page;
+        }
         if (_store == null)
         {
             Put(Empty(Loc.T("unavailable"), _status, null, "EmptyState"), 3);

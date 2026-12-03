@@ -46,6 +46,7 @@ internal static partial class Native
     [LibraryImport(Lib, StringMarshalling = U)] internal static partial IntPtr erp_pam_asset(IntPtr s, string user, string company, long id);
     [LibraryImport(Lib, StringMarshalling = U)] internal static partial IntPtr erp_pam_session(IntPtr s, string user, string company, long session);
     [LibraryImport(Lib, StringMarshalling = U)] internal static partial IntPtr erp_pam_batch_lines(IntPtr s, string user, string company, long batch);
+    [LibraryImport(Lib, StringMarshalling = U)] internal static partial IntPtr erp_pam_draft_batch(IntPtr s, string user, string company, string department);
 }
 
 /// <summary>One row of a PAM list, keyed by the column names the core returns.</summary>
@@ -88,6 +89,7 @@ public sealed partial class ErpStore
     {
         lock (_gate)
         {
+            ThrowIfDisposed();
             var (ok, id) = call(_h);
             if (ok == 0) throw new ErpException(Error);
             return id;
@@ -119,6 +121,7 @@ public sealed partial class ErpStore
     {
         lock (_gate)
         {
+            ThrowIfDisposed();
             var r = Native.erp_pam_scan(_h, User, company, session, tag, device);
             if (r == 0) throw new ErpException(Error);
             return r;
@@ -190,4 +193,6 @@ public sealed partial class ErpStore
         => JsonDocument.Parse(Read(h => Native.erp_pam_session(h, User, company, session))).RootElement.Clone();
     public IReadOnlyList<PamRow> PamBatchLines(string company, long batch)
         => Rows(JsonDocument.Parse(Read(h => Native.erp_pam_batch_lines(h, User, company, batch))).RootElement);
+    public PamRow? PamDraftBatch(string company, string department)
+        => Rows(JsonDocument.Parse(Read(h => Native.erp_pam_draft_batch(h, User, company, department))).RootElement).SingleOrDefault();
 }

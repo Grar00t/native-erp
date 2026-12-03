@@ -138,8 +138,28 @@ public static class Shots
         Application.Current!.RequestedThemeVariant = theme;
         var win = new MainWindow(w.Db, lang, user) { Width = width, Height = height };
         win.Show();
+        Complete(win.Initialization);
         Settle();
         return win;
+    }
+
+    public static void Complete(System.Threading.Tasks.Task task)
+    {
+        var elapsed = Stopwatch.StartNew();
+        while (!task.IsCompleted && elapsed.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            Settle();
+            System.Threading.Thread.Sleep(5);
+        }
+        if (!task.IsCompleted) throw new TimeoutException("UI operation did not complete");
+        task.GetAwaiter().GetResult();
+        Settle();
+    }
+
+    public static T Complete<T>(System.Threading.Tasks.Task<T> task)
+    {
+        Complete((System.Threading.Tasks.Task)task);
+        return task.GetAwaiter().GetResult();
     }
 
     /// <summary>Waits for the records list's worker-thread page load and lays the window out again.</summary>

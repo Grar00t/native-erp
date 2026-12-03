@@ -227,6 +227,7 @@ public class ScaleTests(ITestOutputHelper log)
         Application.Current!.RequestedThemeVariant = ThemeVariant.Light;
         var win = new MainWindow(db, Lang.En, "TEST-admin") { Width = 1440, Height = 900 };
         win.Show();
+        Shots.Complete(win.Initialization);
         Shots.Settle();
         win.Navigate(Page.Records);
         Shots.Rows(win);

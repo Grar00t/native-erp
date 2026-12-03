@@ -159,10 +159,11 @@ public class PamDocumentTests
             using var s = w.As(Workspace.Admin);
             var document = s.PamAsset(C, asset).GetProperty("documents")[0];
             var mono = (FontFamily)Application.Current!.FindResource("MonoFont")!;
+            var documentTab = Tree.Named<StackPanel>(win, "DocumentsTab");
             foreach (var field in new[] { "path", "sha256", "added_by", "added_at" })
             {
                 var expected = document.GetProperty(field).GetString();
-                var block = Assert.Single(win.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == expected);
+                var block = Assert.Single(documentTab.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == expected);
                 Assert.Equal(FlowDirection.LeftToRight, block.FlowDirection);
                 Assert.Equal(mono, block.FontFamily);
             }

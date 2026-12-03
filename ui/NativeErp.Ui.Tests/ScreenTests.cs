@@ -51,7 +51,9 @@ public class ScreenTests(ITestOutputHelper log)
         else if (screen != "shell-empty") w.SeedRecords();
         if (screen == "pam-inspector-documents")
         {
-            var evidence = Path.Combine(w.Dir, "evidence.txt");
+            var directory = Path.Combine(w.Dir, "pam-documents");
+            Directory.CreateDirectory(directory);
+            var evidence = Path.Combine(directory, "evidence.txt");
             File.WriteAllText(evidence, "evidence TEST");
             using var seed = w.As(PamSeed.CustA);
             var asset = seed.PamPage(Workspace.Company, "", "register", "KU080158", 0, 1).Rows.Single().Id;
@@ -86,7 +88,9 @@ public class ScreenTests(ITestOutputHelper log)
                 break;
             case "pam-session":
                 win.Navigate(Page.Assets); win.PamSelectQueue("session");
-                win.PamOpenSession(PamSeed.RoomA); win.PamScanTag("KU080158"); win.PamScanTag("KAIRC001267"); win.PamScanTag("TEST-KX-9");
+                Shots.Complete(win.PamOpenSession(PamSeed.RoomA)); Shots.Complete(win.PamScanTag("KU080158"));
+                Shots.Complete(win.PamScanTag("KAIRC001267")); Shots.Complete(win.PamScanTag("TEST-KX-9"));
+                PamWait(win);
                 break;
         }
         Shots.Settle();

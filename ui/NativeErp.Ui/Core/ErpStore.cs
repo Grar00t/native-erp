@@ -115,8 +115,15 @@ public sealed partial class ErpStore : IDisposable
         if (p == IntPtr.Zero) return null;
         try { return Marshal.PtrToStringUTF8(p); } finally { Native.erp_free(p); }
     }
-    private string Read(Func<IntPtr, IntPtr> call) { lock (_gate) return Take(call(_h)) ?? throw new ErpException(Error); }
-    private void Check(Func<IntPtr, int> call) { lock (_gate) if (call(_h) == 0) throw new ErpException(Error); }
+    private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_h == IntPtr.Zero, this);
+    private string Read(Func<IntPtr, IntPtr> call)
+    {
+        lock (_gate) { ThrowIfDisposed(); return Take(call(_h)) ?? throw new ErpException(Error); }
+    }
+    private void Check(Func<IntPtr, int> call)
+    {
+        lock (_gate) { ThrowIfDisposed(); if (call(_h) == 0) throw new ErpException(Error); }
+    }
 
     // identity and roles
     public void AddUser(string name, string display = "") => Check(h => Native.erp_user_add(h, User, name, display));

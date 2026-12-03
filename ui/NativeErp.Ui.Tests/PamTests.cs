@@ -43,7 +43,7 @@ public class PamTests(ITestOutputHelper log)
     private static string Reason(MainWindow win, string button) => Named<TextBlock>(win, button + "Reason")?.Text ?? "";
 
     [AvaloniaFact]
-    public void Full_flow_from_scan_to_posted_transfer()
+    public async Task Full_flow_from_scan_to_posted_transfer()
     {
         using var w = new Workspace();
         PamSeed.Seed(w);
@@ -58,7 +58,7 @@ public class PamTests(ITestOutputHelper log)
         Select(scanner, mismatch.Id);
         Assert.False(Named<Button>(scanner, "Verify")!.IsEnabled);
         Assert.Equal(Loc.T("pam.reason.second"), Reason(scanner, "Verify"));
-        Assert.False(scanner.PamVerify(mismatch.Id));
+        Assert.False(await scanner.PamVerify(mismatch.Id));
         Assert.Contains("SAME_PERSON", scanner.Status);
         scanner.Close();
 
@@ -66,9 +66,9 @@ public class PamTests(ITestOutputHelper log)
         var verifier = Open(w, PamSeed.Inv2, "exceptions");
         Select(verifier, mismatch.Id);
         Assert.True(Named<Button>(verifier, "Verify")!.IsEnabled);
-        Assert.True(verifier.PamVerify(mismatch.Id));
+        Assert.True(await verifier.PamVerify(mismatch.Id));
         Load(verifier);
-        Assert.True(verifier.PamConvert(mismatch.Id, "PERMANENT", "Room reassigned TEST", ""));
+        Assert.True(await verifier.PamConvert(mismatch.Id, "PERMANENT", "Room reassigned TEST", ""));
         Load(verifier);
         Assert.DoesNotContain(verifier.PamRows, r => r.Id == mismatch.Id);
         verifier.Close();
@@ -80,7 +80,7 @@ public class PamTests(ITestOutputHelper log)
             var t = Assert.Single(win.PamRows);
             Select(win, t.Id);
             Assert.True(Named<Button>(win, "ApproveTransfer")!.IsEnabled);
-            Assert.True(win.PamDecide(t.Id, true, ""));
+            Assert.True(await win.PamDecide(t.Id, true, ""));
             Load(win);
             Assert.Empty(win.PamRows);
             win.Close();
@@ -88,7 +88,7 @@ public class PamTests(ITestOutputHelper log)
 
         // The PAM administrator batches, locks and records the Oracle reference.
         var admin = Open(w, PamSeed.PamAdmin, "batches");
-        Assert.True(admin.PamNewBatch("WORKBENCH"));
+        Assert.True(await admin.PamNewBatch("WORKBENCH"));
         Load(admin);
         var batch = Assert.Single(admin.PamRows).Id;
         admin.PamSelectQueue("ready");
@@ -96,9 +96,9 @@ public class PamTests(ITestOutputHelper log)
         var ready = Assert.Single(admin.PamRows);
         Select(admin, ready.Id);
         Assert.True(Named<Button>(admin, "AddToBatch")!.IsEnabled);
-        Assert.True(admin.PamAddToBatch(batch, ready.Id));
-        Assert.True(admin.PamLockBatch(batch));
-        Assert.True(admin.PamRecord(batch, ready.Id, true, "FA-TEST-1"));
+        Assert.True(await admin.PamAddToBatch(batch, ready.Id));
+        Assert.True(await admin.PamLockBatch(batch));
+        Assert.True(await admin.PamRecord(batch, ready.Id, true, "FA-TEST-1"));
         admin.PamSelectQueue("register");
         Load(admin);
         Assert.Equal(PamSeed.RoomB, admin.PamRows.Single(r => r["tag"] == "KU080158")["s_loc"]);
@@ -133,7 +133,7 @@ public class PamTests(ITestOutputHelper log)
     }
 
     [AvaloniaFact]
-    public void Department_workspace_lists_members_locations_and_gates_admin_actions()
+    public async Task Department_workspace_lists_members_locations_and_gates_admin_actions()
     {
         using var w = new Workspace();
         PamSeed.Seed(w, session: false);
@@ -151,8 +151,8 @@ public class PamTests(ITestOutputHelper log)
             s.AddUser("TEST-member", "TEST-member");
             s.Grant("TEST-member", C, "viewer");
         }
-        Assert.True(win.PamAddMember("FIRE", "TEST-member", "viewer"));
-        Assert.True(win.PamAddLocation("1.CM.02.301", "BASIC SCIENCE", "FIRE", "TEST-member"));
+        Assert.True(await win.PamAddMember("FIRE", "TEST-member", "viewer"));
+        Assert.True(await win.PamAddLocation("1.CM.02.301", "BASIC SCIENCE", "FIRE", "TEST-member"));
         using (var s = w.As(Workspace.Admin))
         {
             Assert.Contains(s.PamMembers(C, "FIRE"), r => r["user"] == "TEST-member" && r["role"] == "viewer");
@@ -166,7 +166,7 @@ public class PamTests(ITestOutputHelper log)
             Assert.False(Named<Button>(viewer, name)!.IsEnabled, name);
             Assert.Equal(Loc.T("reason.role"), Reason(viewer, name));
         }
-        Assert.False(viewer.PamAddMember("ENV", "TEST-member", "viewer"));
+        Assert.False(await viewer.PamAddMember("ENV", "TEST-member", "viewer"));
         Assert.Contains("DENIED:pam.admin", viewer.Status);
         viewer.Close();
 
@@ -262,7 +262,7 @@ public class PamTests(ITestOutputHelper log)
     }
 
     [AvaloniaFact]
-    public void Viewer_sees_queues_but_every_action_is_disabled_with_a_reason()
+    public async Task Viewer_sees_queues_but_every_action_is_disabled_with_a_reason()
     {
         using var w = new Workspace();
         PamSeed.Seed(w);
@@ -275,7 +275,7 @@ public class PamTests(ITestOutputHelper log)
             Assert.False(Named<Button>(win, name)!.IsEnabled, name);
             Assert.Equal(Loc.T("reason.role"), Reason(win, name));
         }
-        Assert.False(win.PamVerify(win.PamRows[0].Id));
+        Assert.False(await win.PamVerify(win.PamRows[0].Id));
         Assert.Contains("DENIED:pam.verify", win.Status);
         win.Close();
 
@@ -286,21 +286,23 @@ public class PamTests(ITestOutputHelper log)
     }
 
     [AvaloniaFact]
-    public void Session_scans_classify_and_close_into_exceptions()
+    public async Task Session_scans_classify_and_close_into_exceptions()
     {
         using var w = new Workspace();
         PamSeed.Seed(w, session: false);
         var win = Open(w, PamSeed.Inv1, "session");
-        Assert.True(win.PamOpenSession(PamSeed.RoomA));
-        Assert.Equal(1, win.PamScanTag("KU080158"));
-        Assert.Equal(2, win.PamScanTag("KAIRC001267"));
-        Assert.Equal(3, win.PamScanTag("TEST-KX-9"));
-        Assert.Equal(4, win.PamScanTag("KU080158"));
+        Assert.True(await win.PamOpenSession(PamSeed.RoomA));
+        Assert.Equal(1, await win.PamScanTag("KU080158"));
+        Assert.Equal(2, await win.PamScanTag("KAIRC001267"));
+        Assert.Equal(3, await win.PamScanTag("TEST-KX-9"));
+        Assert.Equal(4, await win.PamScanTag("KU080158"));
         Shots.Settle();
-        Assert.Equal("KU080158: already scanned", Named<TextBlock>(win, "ScanResult")!.Text);
+        Load(win);
+        Assert.Equal("already scanned", Named<TextBlock>(win, "ScanResult")!.Text);
+        Assert.Equal("KU080158", Named<TextBlock>(win, "ScanResultTag")!.Text);
         Assert.StartsWith("Found · 1", Named<TextBlock>(win, "Session-found")!.Text);
         Assert.StartsWith("Missing · 1", Named<TextBlock>(win, "Session-missing")!.Text); // KU080159 (normalised to RoomA)
-        Assert.True(win.PamCloseSession());
+        Assert.True(await win.PamCloseSession());
         win.PamSelectQueue("exceptions");
         Load(win);
         Assert.Equal(new[] { "LOCATION_MISMATCH", "NOT_FOUND", "NOT_IN_REGISTER" }, win.PamRows.Select(r => r["kind"]).OrderBy(k => k).ToArray());
@@ -308,7 +310,7 @@ public class PamTests(ITestOutputHelper log)
     }
 
     [AvaloniaFact]
-    public void Data_quality_queue_lists_the_spreadsheet_defects_and_resolves_them()
+    public async Task Data_quality_queue_lists_the_spreadsheet_defects_and_resolves_them()
     {
         using var w = new Workspace();
         PamSeed.Seed(w, session: false);
@@ -328,14 +330,14 @@ public class PamTests(ITestOutputHelper log)
         Select(win, zero.Id);
         Assert.Equal(Loc.T("pam.rule.ZERO_COST_BUNDLED"), Named<TextBlock>(win, "RuleHelp")!.Text);
         Assert.True(Named<Button>(win, "Component")!.IsEnabled);
-        Assert.True(win.PamResolve(zero.Long("asset"), "ZERO_COST_BUNDLED", "COMPONENT", "KU080158"));
+        Assert.True(await win.PamResolve(zero.Long("asset"), "ZERO_COST_BUNDLED", "COMPONENT", "KU080158"));
         Load(win);
         Assert.DoesNotContain(win.PamRows, r => r["rule"] == "ZERO_COST_BUNDLED");
         win.PamSelectQueue("lookups");
         Load(win);
         Assert.Contains(win.PamRows, r => r["raw"] == "APP;IED BIOSYST");
         Assert.Contains(win.PamRows, r => r["raw"] == "BSIC SCIENCE");
-        Assert.True(win.PamReview("MANUFACTURER", "APP;IED BIOSYST", "APPLIED BIOSYSTEMS"));
+        Assert.True(await win.PamReview("MANUFACTURER", "APP;IED BIOSYST", "APPLIED BIOSYSTEMS"));
         Load(win);
         Assert.DoesNotContain(win.PamRows, r => r["raw"] == "APP;IED BIOSYST");
         win.Close();

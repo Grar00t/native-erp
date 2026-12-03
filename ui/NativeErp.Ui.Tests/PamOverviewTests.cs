@@ -157,6 +157,32 @@ public class PamOverviewTests
     [AvaloniaTheory]
     [InlineData(Lang.En)]
     [InlineData(Lang.Ar)]
+    public void Empty_awaiting_card_opens_a_localized_empty_queue(Lang lang)
+    {
+        using var w = new Workspace();
+        PamSeed.Seed(w, session: false);
+        var win = Shots.Open(w, lang, ThemeVariant.Light);
+        try
+        {
+            win.Navigate(Page.Assets);
+            win.PamSelectQueue("overview");
+            Load(win);
+            Assert.Equal("0", Tree.Named<TextBlock>(win, "OverviewValue-awaiting").Text);
+            Tree.Named<Button>(win, "OverviewCard-awaiting").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Load(win);
+            Assert.Equal("awaiting", win.PamQueue);
+            Assert.Empty(win.PamRows);
+            var empty = Tree.Named<TextBlock>(win, "PamEmpty");
+            Assert.True(empty.IsVisible);
+            Assert.NotEqual("pam.empty.awaiting", Loc.T("pam.empty.awaiting"));
+            Assert.Equal(Loc.T("pam.empty.awaiting"), empty.Text);
+        }
+        finally { win.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(Lang.En)]
+    [InlineData(Lang.Ar)]
     public void Age_chart_starts_at_zero_and_bars_fit_their_lanes(Lang lang)
     {
         using var w = new Workspace();

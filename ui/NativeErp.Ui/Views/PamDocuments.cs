@@ -37,7 +37,7 @@ public sealed partial class MainWindow
     /// <summary>The core validates before local I/O and rechecks permission during registration.</summary>
     public Task<bool> PamAttachDocument(long asset, string kind, string sourcePath)
     {
-        if (_store == null) return Task.FromResult(false);
+        if (_closed || _store == null) return Task.FromResult(false);
         var company = _company; var selected = _pamSelected; var path = _path; var user = _user;
         var generation = _pamDocumentGeneration;
         var root = Path.GetDirectoryName(Path.GetFullPath(path))!;
@@ -52,7 +52,7 @@ public sealed partial class MainWindow
             {
                 try
                 {
-                    if (company != _company || generation != _pamDocumentGeneration || !IsVisible)
+                    if (_closed || company != _company || generation != _pamDocumentGeneration || !IsVisible)
                     {
                         done.TrySetResult(t.IsCompletedSuccessfully);
                         return;
@@ -76,7 +76,7 @@ public sealed partial class MainWindow
 
     public Task PamLoadMoreDocuments()
     {
-        if (_store == null || _pamDocumentAsset == 0 || _pamDocumentsPage?.Next is not { } after)
+        if (_closed || _store == null || _pamDocumentAsset == 0 || _pamDocumentsPage?.Next is not { } after)
             return Task.CompletedTask;
         if (_pamDocumentsLoading is { IsCompleted: false }) return _pamDocumentsLoading;
         var store = _store; var company = _company; var asset = _pamDocumentAsset;
@@ -87,7 +87,7 @@ public sealed partial class MainWindow
         {
             try
             {
-                if (generation != _pamDocumentGeneration || company != _company || !IsVisible) return;
+                if (_closed || generation != _pamDocumentGeneration || company != _company || !IsVisible) return;
                 if (t.IsFaulted) _status = t.Exception!.GetBaseException().Message;
                 else
                 {
@@ -104,7 +104,7 @@ public sealed partial class MainWindow
     /// <summary>Read-authorized verification hashes the current local file against fresh core metadata.</summary>
     public Task<bool> PamVerifyDocument(long asset, long document)
     {
-        if (_store == null || document <= 0) return Task.FromResult(false);
+        if (_closed || _store == null || document <= 0) return Task.FromResult(false);
         var store = _store; var company = _company; var generation = _pamDocumentGeneration;
         var root = Path.GetDirectoryName(Path.GetFullPath(_path))!;
         var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -119,7 +119,7 @@ public sealed partial class MainWindow
             try
             {
                 var state = t.IsFaulted ? "unavailable" : t.Result;
-                if (generation == _pamDocumentGeneration && company == _company && IsVisible)
+                if (!_closed && generation == _pamDocumentGeneration && company == _company && IsVisible)
                 {
                     _pamDocumentChecks[document] = state;
                     if (t.IsFaulted) _status = t.Exception!.GetBaseException().Message;

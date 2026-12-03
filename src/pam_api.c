@@ -598,8 +598,14 @@ ERP_API char *erp_pam_asset(Store *s, const char *user, const char *company, int
     return finish(&j);
 }
 
-/* An inventory session: found / missing / unexpected against the register. Lists are bounded
-   by the location (one room), not by the register. */
+/* Inventory lists use the same asset membership rule as the inspector. A location can contain
+   assets owned by another department, so the session's location permission alone is insufficient. */
+#define SESSION_ASSET_SCOPE \
+    "EXISTS(SELECT 1 FROM pam_member pm WHERE pm.company=a.company AND pm.user=?3 AND " \
+    "(pm.department=a.department OR EXISTS(SELECT 1 FROM pam_transfer t JOIN pam_location dl " \
+    "ON dl.company=t.company AND dl.s_loc=t.to_s_loc WHERE t.company=a.company AND " \
+    "t.asset=a.id AND t.state IN('SUBMITTED','APPROVED','IN_BATCH','FAILED') AND " \
+    "dl.department=pm.department)))"
 ERP_API char *erp_pam_session(Store *s, const char *user, const char *company, int64_t session) {
     if (!view(s, user, company))
         return NULL;
@@ -621,22 +627,23 @@ ERP_API char *erp_pam_session(Store *s, const char *user, const char *company, i
         session = 0;
     static const char *const parts[][2] = {
         {"session", "SELECT id,s_loc,started_by,started_at,closed_by,closed_at FROM pam_session "
-                    "WHERE id=?1 AND company=?2"},
+                    "WHERE id=?1 AND company=?2 AND ?3=?3"},
         {"found",
          "SELECT a.id,a.tag,a.description,a.serial,a.s_loc,c.scanned_at FROM pam_scan c JOIN "
          "pam_session x ON x.id=c.session JOIN pam_asset a ON a.company=x.company AND a.tag=c.tag "
-         "AND a.retired_ref IS NULL WHERE c.session=?1 AND x.company=?2 AND a.s_loc=x.s_loc ORDER "
-         "BY c.scanned_at DESC LIMIT 500"},
+         "AND a.retired_ref IS NULL WHERE c.session=?1 AND x.company=?2 AND a.s_loc=x.s_loc AND "
+         SESSION_ASSET_SCOPE " ORDER BY c.scanned_at DESC LIMIT 500"},
         {"unexpected",
          "SELECT coalesce(a.id,0) id,c.tag,a.description,a.serial,a.s_loc,c.scanned_at FROM "
          "pam_scan c JOIN pam_session x ON x.id=c.session LEFT JOIN pam_asset a ON "
          "a.company=x.company AND a.tag=c.tag AND a.retired_ref IS NULL WHERE c.session=?1 AND "
-         "x.company=?2 AND (a.id IS NULL OR a.s_loc<>x.s_loc) ORDER BY c.scanned_at DESC LIMIT "
-         "500"},
+         "x.company=?2 AND (a.id IS NULL OR a.s_loc<>x.s_loc) AND (a.id IS NULL OR "
+         SESSION_ASSET_SCOPE ") ORDER BY c.scanned_at DESC LIMIT 500"},
         {"missing",
          "SELECT a.id,a.tag,a.description,a.serial,a.s_loc,NULL scanned_at FROM pam_session x JOIN "
          "pam_asset a ON a.company=x.company AND a.s_loc=x.s_loc AND a.tag IS NOT NULL AND "
-         "a.retired_ref IS NULL WHERE x.id=?1 AND x.company=?2 AND NOT EXISTS(SELECT 1 FROM "
+         "a.retired_ref IS NULL WHERE x.id=?1 AND x.company=?2 AND " SESSION_ASSET_SCOPE
+         " AND NOT EXISTS(SELECT 1 FROM "
          "pam_scan c WHERE c.session=x.id AND c.tag=a.tag) ORDER BY a.tag LIMIT 500"},
         {"open", "SELECT x.id FROM pam_session x JOIN pam_location l ON l.company=x.company "
                  "AND l.s_loc=x.s_loc JOIN pam_member pm ON pm.company=x.company AND "
@@ -646,9 +653,7 @@ ERP_API char *erp_pam_session(Store *s, const char *user, const char *company, i
     Json j = {0};
     raw(&j, "{");
     for (size_t i = 0; i < sizeof parts / sizeof *parts && !j.failed; ++i) {
-        sqlite3_stmt *p = !strcmp(parts[i][0], "open")
-            ? prepare(s, parts[i][1], "itt", session, company, user)
-            : prepare(s, parts[i][1], "it", session, company);
+        sqlite3_stmt *p = prepare(s, parts[i][1], "itt", session, company, user);
         if (!p) {
             j.failed = 1;
             break;
@@ -663,6 +668,23 @@ ERP_API char *erp_pam_session(Store *s, const char *user, const char *company, i
     }
     raw(&j, "}");
     return finish(&j);
+}
+#undef SESSION_ASSET_SCOPE
+
+/* A single bounded read for the newest draft; no scan of the first N batches in the UI. */
+ERP_API char *erp_pam_draft_batch(Store *s, const char *user, const char *company,
+                                  const char *department) {
+    if (!view(s, user, company))
+        return NULL;
+    return array(s, prepare(s,
+        "SELECT b.id,b.method,b.state,b.created_by,b.created_at,b.locked_at FROM pam_batch b "
+        "WHERE b.company=?1 AND b.state='DRAFT' AND (EXISTS(SELECT 1 FROM pam_batch_line l "
+        "JOIN pam_transfer t ON t.id=l.transfer WHERE l.batch=b.id AND t.company=b.company AND "
+        TRANSFER_SCOPE("?2", "?3") ") OR (b.created_by=?3 AND "
+        "NOT EXISTS(SELECT 1 FROM pam_batch_line l WHERE l.batch=b.id) AND "
+        "EXISTS(SELECT 1 FROM pam_member pm WHERE pm.company=b.company AND pm.user=?3 "
+        "AND (?2='' OR pm.department=?2)))) ORDER BY b.id DESC LIMIT 1",
+        "ttt", company, department, user));
 }
 
 ERP_API char *erp_pam_batch_lines(Store *s, const char *user, const char *company, int64_t batch) {
