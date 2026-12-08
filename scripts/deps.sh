@@ -7,15 +7,21 @@ set -u
 root=$(cd "$(dirname "$0")/.." && pwd)
 tsv="$root/docs/deps.tsv"
 row() { printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$@"; }
-# Names the licence text in a file without guessing: the phrase found, and the file.
+# Names every known licence text found in a file, without guessing. A file with several is a
+# bundle, and the list does not say which licence covers the program itself.
 licence_text() {
-  local f=$1
+  local f=$1 found=()
   [ -r "$f" ] || { echo "not stated in package"; return; }
-  if grep -q "Permission is hereby granted, free of charge" "$f"; then echo "MIT permission text in $f"
-  elif grep -q "Apache License" "$f"; then echo "Apache License text in $f"
-  elif grep -q "Redistribution and use in source and binary forms" "$f"; then echo "BSD-style redistribution text in $f"
-  elif grep -q "Mozilla Public License" "$f"; then echo "Mozilla Public License text in $f"
-  else echo "see $f (no known licence text matched)"; fi
+  grep -q "Mozilla Public License" "$f" && found+=(MPL)
+  grep -q "Permission is hereby granted, free of charge" "$f" && found+=(MIT)
+  grep -q "Apache License" "$f" && found+=(Apache)
+  grep -q "Redistribution and use in source and binary forms" "$f" && found+=(BSD-style)
+  grep -qE "GNU (Lesser )?General Public License" "$f" && found+=(GPL/LGPL)
+  case ${#found[@]} in
+  0) echo "see $f (no known licence text matched)" ;;
+  1) echo "${found[0]} text in $f" ;;
+  *) echo "bundle; texts found in $f: ${found[*]} (does not say which covers the program)" ;;
+  esac
 }
 {
 row name version licence licence_source sha256 hashed_and_scope
