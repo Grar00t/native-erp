@@ -46,7 +46,6 @@ The dotnet tests render every screen in English and Arabic, light and dark, to
 below 4.5:1, text outside its container, or an Arabic layout that is not the mirror of the
 English one (`ScreenTests`). With `ERP_SCALE_DIR=<dir>` set, `ScaleTests` generates 100k,
 500k and 1M documents from a fixed seed and writes `<dir>/measurements.tsv`.
-`build-linux/writer_bench` runs two concurrent writers against one file.
 
 On Windows, `.\scripts\Test-Desktop.ps1 -Exe <NativeERP.exe> -Evidence <dir>` runs the
 desktop acceptance checks.

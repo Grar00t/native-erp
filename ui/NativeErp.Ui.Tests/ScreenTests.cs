@@ -93,6 +93,8 @@ public class ScreenTests(ITestOutputHelper log)
         return win;
     }
 
+    private static bool InView(Visual v, Window w) => Tree.InViewport(v, w) && v.Bounds.Width > 0;
+
     private static void PamWait(MainWindow win)
     {
         for (int i = 0; i < 400 && win.PamLoading is { IsCompleted: false }; i++) { Shots.Settle(); System.Threading.Thread.Sleep(5); }
@@ -178,7 +180,21 @@ public class ScreenTests(ITestOutputHelper log)
                     layout.Add($"'{t.Text}' is truncated");
                 if (tb.Right > win.Bounds.Width + tol || tb.X < -tol)
                     layout.Add($"'{t.Text}' outside the window");
+                if (t.Text!.Contains("DENIED:", StringComparison.Ordinal))
+                    layout.Add($"'{t.Text}' shows a raw permission code");
             }
+            // Table headers: full text, never ellipsized (a tooltip does not excuse it), never broken inside a word.
+            var headers = Tree.All(win).OfType<TextBlock>().Where(t => t.Classes.Contains("head") && t.IsEffectivelyVisible && InView(t, win)).ToList();
+            foreach (var h in headers)
+            {
+                var words = h.Text!.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
+                if (h.TextLayout.TextLines.Any(l => l.HasCollapsed)) layout.Add($"header '{h.Text}' is clipped");
+                if (h.TextLayout.TextLines.Count > words) layout.Add($"header '{h.Text}' breaks inside a word");
+                var hb = Tree.Bounds(h, win);
+                var cell = Tree.Bounds((Visual)h.GetVisualAncestors().OfType<Grid>().First(), win);
+                if (hb.X < cell.X - 0.5 || hb.Right > cell.Right + 0.5) layout.Add($"header '{h.Text}' {hb} outside its row {cell}");
+            }
+            log.WriteLine($"{name}: {headers.Count} headers unclipped");
             Assert.True(layout.Count == 0, $"{name} layout: " + string.Join("; ", layout));
 
             if (tname == "light")

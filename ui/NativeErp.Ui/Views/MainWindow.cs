@@ -125,7 +125,20 @@ public sealed partial class MainWindow : Window
     public bool CompactDensity => _compactDensity;
 
     public void Navigate(Page page) { _page = page; _selectedRef = null; _pamDirty = true; _status = ""; Rebuild(); }
-    public void SelectCompany(string code) { _company = code; _selectedRef = null; _pamDept = ""; _pamWorkspaceDept = ""; _pamDirty = true; PamShellInvalidate(); RefreshPermissions(); Rebuild(); }
+    public void SelectCompany(string code)
+    {
+        _company = code; _selectedRef = null; _pamDept = ""; _pamWorkspaceDept = ""; _pamDirty = true; _status = "";
+        PamShellInvalidate(); RefreshPermissions();
+        // The page must be one the new company's roles allow; otherwise its reads are denied.
+        if (!Can(PagePermission(_page)))
+            _page = new[] { Page.Home, Page.Records, Page.Purchasing, Page.Accounts, Page.Assets }.FirstOrDefault(p => Can(PagePermission(p)), _page);
+        Rebuild();
+    }
+
+    private static string PagePermission(Page page) => page switch
+    {
+        Page.Records => "records.view", Page.Accounts => "accounts.view", Page.Assets => "pam.view", _ => "purchasing.view",
+    };
     public void SetSearch(string term)
     {
         _term = term;
@@ -253,12 +266,13 @@ public sealed partial class MainWindow : Window
             .Brush(Border.BackgroundProperty, "Accent");
         ((TextBlock)mark.Child!).HorizontalAlignment = HorizontalAlignment.Center;
         ((TextBlock)mark.Child!).VerticalAlignment = VerticalAlignment.Center;
-        var name = Text(Loc.T("app"), 18, "ChromeText", FontWeight.SemiBold);
+        var name = Text(Loc.T("app"), 18, "ChromeText", FontWeight.SemiBold, "Brand");
+        name.FlowDirection = FlowDirection.LeftToRight;
         name.VerticalAlignment = VerticalAlignment.Center;
         var brand = Row(Sp(2), mark, name);
         brand.Margin = new Thickness(Sp(2), 0, 0, Sp(6));
         items.Children.Add(brand);
-        foreach (var (page, key, perm, icon, brush) in new[] { (Page.Home, "nav.home", "purchasing.view", "home", "ChromeMuted"),
+        foreach (var (page, key, perm, icon, brush) in new[] { (Page.Home, "nav.home", PagePermission(Page.Home), "home", "ChromeMuted"),
                                                   (Page.Records, "nav.records", "records.view", "sheet", "Success"),
                                                   (Page.Purchasing, "nav.purchasing", "purchasing.view", "purchasing", "ChromeMuted"),
                                                   (Page.Accounts, "nav.accounts", "accounts.view", "accounts", "ChromeMuted"),
@@ -382,8 +396,14 @@ public sealed partial class MainWindow : Window
             Page.Accounts => "accounts.title", Page.Assets => "pam.title", _ => "home.title",
         });
         Put(Text(title, 27, "TextPrimary", FontWeight.SemiBold, "PageTitle"), 0);
-        if (_page != Page.Assets) Put(BuildKpis(), 1);
-        if (_status.Length > 0) Put(Text(_status, 14, "Danger", name: "StatusLine"), 2, 16);
+        var counters = _page switch
+        {
+            Page.Records => new[] { 1, 2, 3, 4, 5 },  // the record kinds the scope chips filter
+            Page.Purchasing => new[] { 2, 3, 4 },     // orders, receipts, supplier invoices
+            _ => Array.Empty<int>(),                  // pending work, trial balance and PAM carry their own figures
+        };
+        if (counters.Length > 0 && companies.Count > 0) Put(BuildKpis(counters), 1);
+        if (_status.Length > 0) Put(Text(Loc.Human(_status), 14, "Danger", name: "StatusLine"), 2, 16);
 
         Control body;
         if (companies.Count == 0)
@@ -407,20 +427,26 @@ public sealed partial class MainWindow : Window
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
     };
 
-    private Control BuildKpis()
+    private static string KpiKey(int kind) => kind switch
     {
-        // Workspace counters from the summary table; a dash when they cannot be read.
+        1 => "kpi.contracts", 2 => "kpi.orders", 3 => "kpi.receipts", 4 => "kpi.invoices", 5 => "kpi.journal",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+    };
+
+    /// <summary>The selected company's counters (kpi_summary rows for that company), one card per kind;
+    /// a dash when the summary cannot be read.</summary>
+    private Control BuildKpis(int[] kinds)
+    {
         Kpis? k = null;
-        if (_company.Length > 0) { try { k = _store!.Kpis(_company); } catch (ErpException) { } }
-        var keys = new[] { "kpi.companies", "kpi.contracts", "kpi.orders", "kpi.receipts", "kpi.invoices", "kpi.journal" };
-        var grid = new UniformGrid { Columns = keys.Length, Name = "Kpis" };
-        for (int i = 0; i < keys.Length; i++)
+        try { k = _store!.Kpis(_company); } catch (ErpException) { }
+        var grid = new UniformGrid { Columns = kinds.Length, Name = "Kpis" };
+        for (int n = 0; n < kinds.Length; n++)
         {
-            var value = k != null ? k.Workspace[i].ToString("N0", CultureInfo.InvariantCulture)
-                      : _company.Length == 0 ? "0" : "—";
+            var i = kinds[n];
+            var value = k != null ? k.ForCompany(i).ToString("N0", CultureInfo.InvariantCulture) : "—";
             var v = Text(value, 27, "TextPrimary", FontWeight.SemiBold, "Kpi" + i);
-            var card = Card(Stack(Sp(1), Text(Loc.T(keys[i]), 11, "TextSecondary", FontWeight.SemiBold), v), "KpiCard" + i);
-            card.Margin = new Thickness(i == 0 ? 0 : Sp(2), 0, i == keys.Length - 1 ? 0 : Sp(2), 0);
+            var card = Card(Stack(Sp(1), Text(Loc.T(KpiKey(i)), 11, "TextSecondary", FontWeight.SemiBold), v), "KpiCard" + i);
+            card.Margin = new Thickness(n == 0 ? 0 : Sp(2), 0, n == kinds.Length - 1 ? 0 : Sp(2), 0);
             grid.Children.Add(card);
         }
         return grid;
@@ -467,7 +493,7 @@ public sealed partial class MainWindow : Window
     private Control HomePage()
     {
         Pending? p = null;
-        try { p = _store!.Pending(_company); } catch (ErpException e) { _status = e.Message; }
+        try { p = _store!.Pending(_company); } catch (ErpException e) { _status = e.Message; } // rendered through Loc.Human
         var approvals = Stack(Sp(3), Text(Loc.T("home.approval"), 18, "TextPrimary", FontWeight.SemiBold));
         if (p == null || p.Approval.Count == 0)
             approvals.Children.Add(Text(Loc.T("home.approval.empty"), 14, "TextSecondary", name: "ApprovalEmpty"));
@@ -507,6 +533,17 @@ public sealed partial class MainWindow : Window
         Grid.SetColumn(right, 2);
         g.Children.Add(left);
         g.Children.Add(right);
+        return g;
+    }
+
+    /// <summary>A table header row: columns fitted to the header text, cells wrapped, at least one row high.
+    /// Columns at or after <paramref name="firstNumeric"/> align like the numbers under them.</summary>
+    private static Grid Header(IReadOnlyList<string> keys, IReadOnlyList<GridLength> widths, int firstNumeric = -1)
+    {
+        var g = Columns(Fit(keys, widths));
+        g.MinHeight = RowHeight;
+        for (int i = 0; i < keys.Count; i++)
+            g.Children.Add(HeaderCell(Loc.T(keys[i]), i, firstNumeric >= 0 && i >= firstNumeric));
         return g;
     }
 
@@ -627,9 +664,11 @@ public sealed partial class MainWindow : Window
         return layout;
     }
 
+    private static readonly string[] RecordColumns = { "col.kind", "col.ref", "col.details", "col.state", "col.qty", "col.amount" };
+
     private Control RowView(RecordRow r)
     {
-        var row = Columns(RecordWidths);
+        var row = Columns(Fit(RecordColumns, RecordWidths));
         row.Height = RowHeight;
         row.Children.Add(Cell(Loc.T("kind." + (int)r.Kind), 0, brush: "TextSecondary"));
         var reference = Cell(r.Ref, 1, weight: FontWeight.SemiBold);
@@ -646,11 +685,7 @@ public sealed partial class MainWindow : Window
 
     private Control RecordsTable()
     {
-        var header = Columns(RecordWidths);
-        header.Height = RowHeight;
-        string[] cols = { "col.kind", "col.ref", "col.details", "col.state", "col.qty", "col.amount" };
-        for (int i = 0; i < cols.Length; i++)
-            header.Children.Add(Cell(Loc.T(cols[i]), i, i >= 4, "TextSecondary", FontWeight.SemiBold, 11));
+        var header = Header(RecordColumns, RecordWidths, 4);
         var head = new Border { Child = header, BorderThickness = new Thickness(0, 0, 0, 1) }.Brush(Border.BorderBrushProperty, "Border");
 
         // ListBox uses a VirtualizingStackPanel: only visible rows have controls.
@@ -799,11 +834,7 @@ public sealed partial class MainWindow : Window
     private Control StaticTable(IReadOnlyList<RecordRow> rows, string? selected)
     {
         var table = new StackPanel { Name = "RecordsTable" };
-        var header = Columns(RecordWidths);
-        header.Height = RowHeight;
-        string[] cols = { "col.kind", "col.ref", "col.details", "col.state", "col.qty", "col.amount" };
-        for (int i = 0; i < cols.Length; i++)
-            header.Children.Add(Cell(Loc.T(cols[i]), i, i >= 4, "TextSecondary", FontWeight.SemiBold, 11));
+        var header = Header(RecordColumns, RecordWidths, 4);
         table.Children.Add(new Border { Child = header, BorderThickness = new Thickness(0, 0, 0, 1) }.Brush(Border.BorderBrushProperty, "Border"));
         foreach (var r in rows)
         {
@@ -890,8 +921,8 @@ public sealed partial class MainWindow : Window
 
         void Docs(string key, List<OrderDocument> docs, bool priced)
         {
+            if (docs.Count == 0) return; // an empty section is hidden; the progress bars already show 0
             s.Children.Add(Text(Loc.T(key), 11, "TextSecondary", FontWeight.SemiBold));
-            if (docs.Count == 0) s.Children.Add(Text(Loc.T("po.none"), 14, "TextSecondary"));
             foreach (var d in docs)
                 s.Children.Add(Ltr(Text(priced ? $"{d.Reference}  ×{d.Quantity}  @ {Money.Format(d.UnitPriceHalalas)}" : $"{d.Reference}  ×{d.Quantity}", 14, "TextPrimary")));
         }
@@ -984,7 +1015,7 @@ public sealed partial class MainWindow : Window
         var stack = Stack(Sp(4), Row(Sp(3), Field(Loc.T("accounts.asof"), asOf)));
         TrialBalance? tb = null;
         try { tb = _store!.TrialBalance(_company, _asOf); } catch (ErpException) { }
-        if (tb == null) { stack.Children.Add(Text(Loc.T("error", _store!.Error), 14, "Danger", name: "StatusLine")); return stack; }
+        if (tb == null) { stack.Children.Add(Text(Loc.Human(Loc.T("error", _store!.Error)), 14, "Danger", name: "StatusLine")); return stack; }
         var rows = tb.Accounts.Where(a => a.DebitHalalas != 0 || a.CreditHalalas != 0).ToList();
         if (rows.Count == 0)
         {
@@ -993,15 +1024,13 @@ public sealed partial class MainWindow : Window
         }
         var widths = new[] { new GridLength(160), new GridLength(1, GridUnitType.Star), new GridLength(110), new GridLength(150), new GridLength(150) };
         var table = new StackPanel { Name = "TrialBalanceTable" };
-        var header = Columns(widths);
-        header.Height = RowHeight;
         string[] cols = { "col.code", "col.name", "col.type", "col.debit", "col.credit" };
-        for (int i = 0; i < cols.Length; i++)
-            header.Children.Add(Cell(Loc.T(cols[i]), i, i >= 3, "TextSecondary", FontWeight.SemiBold, 11));
+        var header = Header(cols, widths, 3);
+        var fitted = Fit(cols, widths);
         table.Children.Add(new Border { Child = header, BorderThickness = new Thickness(0, 0, 0, 1) }.Brush(Border.BorderBrushProperty, "Border"));
         foreach (var a in rows)
         {
-            var r = Columns(widths);
+            var r = Columns(fitted);
             r.Height = 40;
             var code = Cell(a.Code, 0, weight: FontWeight.SemiBold);
             Ltr(code);
@@ -1013,7 +1042,7 @@ public sealed partial class MainWindow : Window
             r.Children.Add(Cell(a.CreditHalalas == 0 ? "" : Money.Format(a.CreditHalalas), 4, true));
             table.Children.Add(new Border { Child = r, BorderThickness = new Thickness(0, 0, 0, 1) }.Brush(Border.BorderBrushProperty, "Border"));
         }
-        var total = Columns(widths);
+        var total = Columns(fitted);
         total.Height = 44;
         total.Children.Add(Cell(Loc.T("accounts.total"), 0, weight: FontWeight.SemiBold));
         total.Children.Add(Cell(Money.Format(tb.DebitHalalas), 3, true, weight: FontWeight.SemiBold));

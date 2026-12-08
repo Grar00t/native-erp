@@ -1,8 +1,11 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
 
 namespace NativeErp.Ui.Views;
 
@@ -108,6 +111,53 @@ internal static class Ui
         var g = new Grid();
         foreach (var w in widths) g.ColumnDefinitions.Add(new ColumnDefinition(w));
         return g;
+    }
+
+    public readonly record struct ColumnSpec(GridLength Width, double Min);
+
+    public static Grid Columns(IReadOnlyList<ColumnSpec> columns)
+    {
+        var g = new Grid();
+        foreach (var c in columns) g.ColumnDefinitions.Add(new ColumnDefinition(c.Width) { MinWidth = c.Min });
+        return g;
+    }
+
+    /// <summary>Column widths sized from the header text in the current language: a fixed column grows to
+    /// hold the header's longest word, a star column gets it as its minimum. Headers wrap between words,
+    /// so no header is ever cut.</summary>
+    public static ColumnSpec[] Fit(IReadOnlyList<string> headerKeys, IReadOnlyList<GridLength> widths)
+    {
+        var result = new ColumnSpec[widths.Count];
+        for (int i = 0; i < widths.Count; i++)
+        {
+            var need = Math.Ceiling(LongestWord(Loc.T(headerKeys[i]), 11, FontWeight.SemiBold) + 2 * Sp(3) + 2);
+            var w = widths[i];
+            result[i] = w.IsAbsolute ? new ColumnSpec(new GridLength(Math.Max(w.Value, need)), 0) : new ColumnSpec(w, need);
+        }
+        return result;
+    }
+
+    public static double LongestWord(string text, double size, FontWeight weight)
+    {
+        var family = (FontFamily)Application.Current!.FindResource("UiFont")!;
+        var typeface = new Typeface(family, FontStyle.Normal, weight);
+        return text.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Select(word => { using var l = new TextLayout(word, typeface, size, null); return l.WidthIncludingTrailingWhitespace; })
+            .DefaultIfEmpty(0).Max();
+    }
+
+    /// <summary>A header cell: full text, wrapped between words, aligned with its column's values.</summary>
+    public static TextBlock HeaderCell(string text, int column, bool numeric)
+    {
+        var t = new TextBlock
+        {
+            Text = text, FontSize = 11, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(Sp(3), Sp(1)),
+            TextAlignment = numeric ? TextAlignment.End : TextAlignment.Start,
+        };
+        t.Classes.Add("head");
+        Grid.SetColumn(t, column);
+        return t.Brush(TextBlock.ForegroundProperty, "TextSecondary");
     }
 
     public static TextBlock Cell(string text, int column, bool numeric = false, string brush = "TextPrimary",

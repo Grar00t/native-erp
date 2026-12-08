@@ -57,7 +57,13 @@ public sealed record Page(IReadOnlyList<RecordRow> Rows, Scope NextKind, string?
 {
     public bool HasMore => NextRef != null;
 }
-public sealed record Kpis(long[] Workspace, long[] Company, long References);
+public sealed record Kpis(long[] Workspace, long[] Company, long References)
+{
+    /// <summary>The selected company's count for a kpi_summary kind 1..6; erp_kpis omits kind 0
+    /// (companies) from the company array, so index kind-1 holds kind.</summary>
+    public long ForCompany(int kind) => kind is >= 1 and <= 6 ? Company[kind - 1]
+        : throw new System.ArgumentOutOfRangeException(nameof(kind));
+}
 public sealed record PendingDocument(string Kind, string Ref, string Po, long Qty, long UnitPriceHalalas, string CreatedBy, string CreatedAt);
 public sealed record Uninvoiced(string Po, long Received, long Invoiced, string Title);
 public sealed record Pending(IReadOnlyList<PendingDocument> Approval, IReadOnlyList<Uninvoiced> Uninvoiced);

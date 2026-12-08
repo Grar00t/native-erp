@@ -11,7 +11,7 @@ public static class Loc
 
     private static readonly Dictionary<string, (string En, string Ar)> S = new()
     {
-        ["app"] = ("Native ERP", "نظام ERP"),
+        ["app"] = ("Native ERP", "Native ERP"), // product name, one script: no bidi reordering in Arabic layouts
         ["nav.home"] = ("Home", "الرئيسية"),
         ["home.title"] = ("Pending work", "الأعمال المعلّقة"),
         ["home.approval"] = ("Awaiting approval", "بانتظار الاعتماد"),
@@ -45,28 +45,21 @@ public static class Loc
         ["image.flip"] = ("Flip", "قلب"),
         ["image.width"] = ("Width (px)", "العرض (بكسل)"),
         ["image.resize"] = ("Resize", "تغيير الحجم"),
-        ["image.save"] = ("Save as PNG", "حفظ بصيغة PNG"),
         ["image.size"] = ("{0} × {1} px", "{0} × {1} بكسل"),
-        ["nav.overview"] = ("Overview", "نظرة عامة"),
         ["nav.records"] = ("Records", "السجلات"),
         ["nav.purchasing"] = ("Purchasing", "المشتريات"),
         ["nav.accounts"] = ("Accounts", "الحسابات"),
-        ["nav.workspace"] = ("Local workspace", "مساحة عمل محلية"),
         ["search.hint"] = ("Search references, details, states", "ابحث في المراجع والتفاصيل والحالات"),
         ["search.key"] = ("Ctrl+K", "Ctrl+K"),
         ["company.none"] = ("No company", "لا توجد شركة"),
         ["lang.toggle"] = ("العربية", "English"),
         ["density.comfortable"] = ("Comfortable", "مريح"),
         ["density.compact"] = ("Compact", "مضغوط"),
-        ["kpi.companies"] = ("Companies", "الشركات"),
         ["kpi.contracts"] = ("Contracts", "العقود"),
         ["kpi.orders"] = ("Purchase orders", "أوامر الشراء"),
         ["kpi.receipts"] = ("Receipts", "الاستلامات"),
         ["kpi.invoices"] = ("Supplier invoices", "فواتير الموردين"),
         ["kpi.journal"] = ("Journal entries", "قيود اليومية"),
-        ["overview.title"] = ("Overview", "نظرة عامة"),
-        ["overview.recent"] = ("Recent references", "أحدث المراجع"),
-        ["overview.recent.empty"] = ("No activity for this company yet.", "لا يوجد نشاط لهذه الشركة بعد."),
         ["empty.company.title"] = ("No companies yet", "لا توجد شركات بعد"),
         ["empty.company.body"] = ("Create a company to start recording contracts, purchase orders and journal entries.",
                                   "أنشئ شركة لتبدأ تسجيل العقود وأوامر الشراء وقيود اليومية."),
@@ -77,7 +70,6 @@ public static class Loc
         ["form.cancel"] = ("Cancel", "إلغاء"),
         ["records.title"] = ("Records", "السجلات"),
         ["records.new"] = ("New contract", "عقد جديد"),
-        ["records.empty.title"] = ("No records yet", "لا توجد سجلات بعد"),
         ["records.empty.body"] = ("Create the first contract for this company.", "أنشئ أول عقد لهذه الشركة."),
         ["records.nomatch"] = ("No records match the search.", "لا توجد سجلات مطابقة للبحث."),
         ["records.count"] = ("Rows: {0}", "عدد السجلات: {0}"),
@@ -117,7 +109,6 @@ public static class Loc
         ["po.docref"] = ("Document reference", "مرجع المستند"),
         ["po.receipts"] = ("Receipts", "الاستلامات"),
         ["po.invoices"] = ("Supplier invoices", "فواتير الموردين"),
-        ["po.none"] = ("None", "لا يوجد"),
         ["accounts.title"] = ("Trial balance", "ميزان المراجعة"),
         ["accounts.asof"] = ("As of", "حتى تاريخ"),
         ["accounts.empty.title"] = ("No postings yet", "لا توجد قيود بعد"),
@@ -143,6 +134,30 @@ public static class Loc
         ["type.equity"] = ("Equity", "حقوق ملكية"),
         ["type.revenue"] = ("Revenue", "إيرادات"),
         ["type.expense"] = ("Expense", "مصروفات"),
+        ["perm.denied"] = ("Not allowed for your role: {0}.", "غير مسموح لدورك: {0}."),
+        ["perm.unrecorded"] = ("The action was refused and the refusal could not be recorded. Try again.", "رُفض الإجراء وتعذّر تسجيل الرفض. حاول مرة أخرى."),
+        ["perm.accounts.post"] = ("post journal entries", "ترحيل قيود اليومية"),
+        ["perm.accounts.view"] = ("view accounts", "عرض الحسابات"),
+        ["perm.pam.admin"] = ("administer property and assets", "إدارة إعدادات الممتلكات والأصول"),
+        ["perm.pam.custody"] = ("approve custody transfers", "اعتماد نقل العهدة"),
+        ["perm.pam.dispose_approve"] = ("approve disposals", "اعتماد الاستبعاد"),
+        ["perm.pam.dispose_remove"] = ("remove disposed assets", "حذف الأصول المستبعدة"),
+        ["perm.pam.dispose_request"] = ("request disposals", "طلب الاستبعاد"),
+        ["perm.pam.import"] = ("import department spreadsheets", "استيراد ملفات الإدارات"),
+        ["perm.pam.post"] = ("post transfer batches", "ترحيل دفعات النقل"),
+        ["perm.pam.receive"] = ("receive assets", "استلام الأصول"),
+        ["perm.pam.request"] = ("request transfers", "طلب النقل"),
+        ["perm.pam.review"] = ("review entered names", "مراجعة الأسماء المدخلة"),
+        ["perm.pam.scan"] = ("scan inventory", "مسح الجرد"),
+        ["perm.pam.verify"] = ("verify exceptions", "التحقق من الاستثناءات"),
+        ["perm.pam.view"] = ("view property and assets", "عرض الممتلكات والأصول"),
+        ["perm.purchasing.approve"] = ("approve purchasing documents", "اعتماد مستندات المشتريات"),
+        ["perm.purchasing.create"] = ("create purchasing documents", "إنشاء مستندات المشتريات"),
+        ["perm.purchasing.view"] = ("view purchasing", "عرض المشتريات"),
+        ["perm.records.create"] = ("create records", "إنشاء السجلات"),
+        ["perm.records.view"] = ("view records", "عرض السجلات"),
+        ["perm.workspace.create_company"] = ("create companies", "إنشاء الشركات"),
+        ["perm.workspace.manage_users"] = ("manage users", "إدارة المستخدمين"),
         ["error"] = ("Not saved: {0}", "لم يُحفظ: {0}"),
         ["unavailable"] = ("Unavailable", "غير متاح"),
         ["nav.assets"] = ("Assets (PAM)", "الأصول (PAM)"),
@@ -359,7 +374,6 @@ public static class Loc
         ["pam.scan.2"] = ("{0}: unexpected, registered elsewhere", "{0}: غير متوقع، مسجّل في موقع آخر"),
         ["pam.scan.3"] = ("{0}: not in the register", "{0}: غير مسجّل"),
         ["pam.scan.4"] = ("{0}: already scanned", "{0}: سبق مسحه"),
-        ["pam.none"] = ("None", "لا يوجد"),
         ["pam.notinregister"] = ("Not in register", "غير مسجّل"),
     };
 
@@ -367,4 +381,19 @@ public static class Loc
         S.TryGetValue(key, out var v) ? (Current == Lang.En ? v.En : v.Ar) : key;
     public static string T(string key, params object[] args) => string.Format(T(key), args);
     public static string Of(string key, Lang lang) => lang == Lang.En ? S[key].En : S[key].Ar;
+
+    private static readonly System.Text.RegularExpressions.Regex Denial =
+        new(@"DENIED:([a-z_]+)\.([a-z_]+)(?::([A-Z_]+))?", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>A permission denial from the core as a sentence in the current language. The core's
+    /// code ("DENIED:module.action[:reason]") stays in Status for tests and is never displayed.</summary>
+    public static string Human(string status)
+    {
+        if (status.Contains("DENIAL_NOT_RECORDED", System.StringComparison.Ordinal)) return T("perm.unrecorded");
+        var m = Denial.Match(status);
+        if (!m.Success) return status;
+        if (m.Groups[3].Value == "MAKER_CHECKER") return T("reason.own");
+        var key = "perm." + m.Groups[1].Value + "." + m.Groups[2].Value;
+        return S.ContainsKey(key) ? T("perm.denied", T(key)) : T("reason.role");
+    }
 }
