@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Avalonia;
@@ -12,6 +14,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using NativeErp.Ui.Core;
 using static NativeErp.Ui.Views.Ui;
 
@@ -36,6 +39,27 @@ public sealed partial class MainWindow
     private bool _docFormOpen;
     private (string Type, string Id)? _docLinkTarget;
     private DocDetail? _docDetail;
+    private WopiHost? _docHost;
+
+    /// <summary>The document engine (Collabora Online CODE, scripts/docserver.sh) that "Open in editor" uses:
+    /// ERP_ENGINE_URL when it names an address on this computer, else none. Tests set it directly.</summary>
+    public Uri? DocEngine { get; set; } = EngineFromEnvironment();
+    /// <summary>Opens a URL in the system browser; tests replace it to capture the URL.</summary>
+    public Func<Uri, bool> OpenInBrowser { get; set; } = Browser;
+    /// <summary>The loopback file host the engine reads and saves through, once "Open in editor" has run.</summary>
+    public WopiHost? DocHost => _docHost;
+
+    internal static Uri? EngineFromEnvironment() =>
+        Uri.TryCreate(Environment.GetEnvironmentVariable("ERP_ENGINE_URL"), UriKind.Absolute, out var u) && u.IsLoopback ? u : null;
+
+    private static bool Browser(Uri url)
+    {
+        var psi = OperatingSystem.IsWindows() ? new ProcessStartInfo(url.ToString()) { UseShellExecute = true }
+                : new ProcessStartInfo(OperatingSystem.IsMacOS() ? "open" : "xdg-open") { UseShellExecute = false };
+        if (!OperatingSystem.IsWindows()) psi.ArgumentList.Add(url.ToString());
+        try { using var p = Process.Start(psi); return p != null; }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { return false; }
+    }
 
     public IReadOnlyList<DocRow> DocRows => _docRows;
     public bool DocHasMore => _docNext != null;
@@ -169,6 +193,43 @@ public sealed partial class MainWindow
         var path = Path.Combine(dir, "document.pdf");
         File.WriteAllBytes(path, bytes);
         return path;
+    }
+
+    /// <summary>Opens the selected document in the engine, in the system browser: with an edit token when
+    /// the user may edit it, else a view token (the core issues both and refuses a user without the
+    /// permission). A save in the engine reaches the file host as a new version. Returns the page URL.</summary>
+    public async Task<Uri?> DocEdit()
+    {
+        if (_docSelected is not long doc || _docDetail is not { } d || DocEngine is not { } engine) return null;
+        var edit = d.Bits.HasFlag(DocBits.Edit);
+        try
+        {
+            _docHost ??= DocStartHost(engine);
+            // Ask the engine for its editor before a browser opens on a page that cannot load.
+            await _docHost.ActionUrl(DocKinds.Extension(d.Document.Mime).TrimStart('.'), edit);
+            var url = _docHost.Launch(_store!, _company, doc, edit, Loc.Current == Lang.Ar ? "ar" : "en");
+            _status = OpenInBrowser(url) ? "" : Loc.T("doc.reason.browser");
+            Rebuild();
+            return _status.Length == 0 ? url : null;
+        }
+        catch (ErpException e) { _status = DocError(e.Message); }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or InvalidOperationException or System.Xml.XmlException)
+        { _status = Loc.T("doc.reason.engine.down", engine); }
+        Rebuild();
+        return null;
+    }
+
+    private WopiHost DocStartHost(Uri engine)
+    {
+        var host = new WopiHost(_path, engine);
+        // The host answers on its own threads; a saved version reloads the list and the detail on the UI thread.
+        host.Logged += line =>
+        {
+            if (line.Contains("/contents 200 version", StringComparison.Ordinal))
+                Dispatcher.UIThread.Post(() => { if (_store == null) return; _docDirty = true; Rebuild(); });
+        };
+        Closed += (_, _) => host.Dispose();
+        return host;
     }
 
     public async Task<Views.PdfWindow?> DocOpenPdf(long version)
@@ -385,6 +446,9 @@ public sealed partial class MainWindow
         var upload = Button(Loc.T("doc.upload"), "secondary", "DocUpload");
         upload.Click += async (_, _) => { var f = await Pick(); if (f != null) DocUploadVersion(f); };
         s.Children.Add(Gate(view, convert, "reason.converter"));
+        var editor = Button(Loc.T("doc.edit"), "secondary", "DocEdit");
+        editor.Click += async (_, _) => await DocEdit();
+        s.Children.Add(Gate(editor, DocEngine != null, "reason.engine"));
         s.Children.Add(Gate(upload, edit, "reason.role"));
 
         s.Children.Add(Text(Loc.T("doc.links"), 11, "TextSecondary", FontWeight.SemiBold));
