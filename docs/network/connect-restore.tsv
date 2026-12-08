@@ -1,0 +1,8 @@
+class	syscall	address	port	result	count
+external	connect	8.8.4.4	53	0	7
+external	connect	8.8.4.4	53	unfinished	1
+external	connect	8.8.8.8	53	0	261
+external	connect	8.8.8.8	53	unfinished	105
+proxy-egress	connect	127.0.0.1	44331	EINPROGRESS	3
+proxy-egress	connect	127.0.0.1	44331	unfinished	15
+proxy-connect-target	CONNECT	api.nuget.org:443	-	-	18
