@@ -18,8 +18,10 @@ start)
     --o:ssl.enable=false --o:ssl.termination=false --o:net.listen=loopback --o:net.proto=IPv4 \
     --o:fetch_update_check=0 --o:allow_update_popup=false --o:home_mode.enable=true \
     --o:zotero.enable=false --o:admin_console.enable=false >/dev/null
-  # One overall 60 s deadline; each probe gets at most 2 s and never more than the time left.
-  deadline=$(( t0 + 60000000000 ))
+  # One overall deadline (NATIVE_ERP_DOCSERVER_WAIT s, default 60); each probe gets at most 2 s
+  # and never more than the time left.
+  wait_s=${NATIVE_ERP_DOCSERVER_WAIT:-60}
+  deadline=$(( t0 + wait_s * 1000000000 ))
   while :; do
     left_ms=$(( (deadline - $(date +%s%N)) / 1000000 ))
     (( left_ms > 0 )) || break
@@ -30,7 +32,7 @@ start)
     fi
     sleep 0.1
   done
-  echo "not ready after 60 s: $URL" >&2
+  echo "not ready after $wait_s s: $URL" >&2
   docker logs --tail 20 "$NAME" >&2
   exit 1
   ;;

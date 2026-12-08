@@ -6,6 +6,10 @@
     <LangVersion>latest</LangVersion>
     <AvaloniaVersion>11.3.23</AvaloniaVersion>
     <InvariantGlobalization>false</InvariantGlobalization>
+    <!-- Offline by default: NuGet's vulnerability audit fetches advisory data from the feed on
+         every restore, including the implicit restore of a build with all packages cached
+         (scripts/netcheck.sh, docs/network/connect-build.tsv). Run it on demand with -p:NuGetAudit=true. -->
+    <NuGetAudit Condition="'$(NuGetAudit)' == ''">false</NuGetAudit>
     <!-- Native core built by CMake (liberpcore.so / erpcore.dll). -->
     <ErpCoreDir Condition="'$(ErpCoreDir)' == ''">$(MSBuildThisFileDirectory)../build-linux</ErpCoreDir>
   </PropertyGroup>
