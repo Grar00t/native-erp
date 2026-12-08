@@ -54,7 +54,7 @@ int access_allowed(Store *s, const char *user, const char *company, const char *
     return n < 0 ? -1 : n > 0;
 }
 
-static int deny(Store *s, const char *user, const char *company, const char *module,
+int access_deny(Store *s, const char *user, const char *company, const char *module,
                 const char *action, const char *target, const char *reason) {
     char message[96];
     snprintf(message, sizeof message, "DENIED:%s.%s%s%s", module ? module : "?",
@@ -82,7 +82,7 @@ int access_require(Store *s, const char *user, const char *company, const char *
         return 1;
     if (allowed < 0)
         return 0;
-    return deny(s, user, company, module, action, target, NULL);
+    return access_deny(s, user, company, module, action, target, NULL);
 }
 
 int access_bootstrap(Store *s, const char *user, const char *display) {
@@ -224,7 +224,7 @@ int access_approve(Store *s, const char *user, const char *company, const char *
     if (!ok)
         return fail(s, "NO_PENDING_DOCUMENT");
     if (!strcmp(creator, user))
-        return deny(s, user, company, "purchasing", "approve", ref, "MAKER_CHECKER");
+        return access_deny(s, user, company, "purchasing", "approve", ref, "MAKER_CHECKER");
 
     s->bulk++;
     int outer = s->bulk == 1;

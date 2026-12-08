@@ -20,7 +20,7 @@ using static NativeErp.Ui.Views.Ui;
 
 namespace NativeErp.Ui;
 
-public enum Page { Home, Records, Purchasing, Accounts, Assets }
+public enum Page { Home, Records, Purchasing, Accounts, Assets, Documents }
 
 /// <summary>
 /// The shell: left navigation by module, top bar (company switcher, Ctrl+K search, language),
@@ -124,20 +124,21 @@ public sealed partial class MainWindow : Window
     }
     public bool CompactDensity => _compactDensity;
 
-    public void Navigate(Page page) { _page = page; _selectedRef = null; _pamDirty = true; _status = ""; Rebuild(); }
+    public void Navigate(Page page) { _page = page; _selectedRef = null; _pamDirty = true; _docDirty = true; _status = ""; Rebuild(); }
     public void SelectCompany(string code)
     {
         _company = code; _selectedRef = null; _pamDept = ""; _pamWorkspaceDept = ""; _pamDirty = true; _status = "";
+        _docSelected = null; _docLinkTarget = null; _docDirty = true;
         PamShellInvalidate(); RefreshPermissions();
         // The page must be one the new company's roles allow; otherwise its reads are denied.
         if (!Can(PagePermission(_page)))
-            _page = new[] { Page.Home, Page.Records, Page.Purchasing, Page.Accounts, Page.Assets }.FirstOrDefault(p => Can(PagePermission(p)), _page);
+            _page = new[] { Page.Home, Page.Records, Page.Purchasing, Page.Accounts, Page.Assets, Page.Documents }.FirstOrDefault(p => Can(PagePermission(p)), _page);
         Rebuild();
     }
 
     private static string PagePermission(Page page) => page switch
     {
-        Page.Records => "records.view", Page.Accounts => "accounts.view", Page.Assets => "pam.view", _ => "purchasing.view",
+        Page.Records => "records.view", Page.Accounts => "accounts.view", Page.Assets => "pam.view", Page.Documents => "documents.view", _ => "purchasing.view",
     };
     public void SetSearch(string term)
     {
@@ -276,7 +277,8 @@ public sealed partial class MainWindow : Window
                                                   (Page.Records, "nav.records", "records.view", "sheet", "Success"),
                                                   (Page.Purchasing, "nav.purchasing", "purchasing.view", "purchasing", "ChromeMuted"),
                                                   (Page.Accounts, "nav.accounts", "accounts.view", "accounts", "ChromeMuted"),
-                                                  (Page.Assets, "nav.assets", "pam.view", "assets", "ChromeMuted") })
+                                                  (Page.Assets, "nav.assets", "pam.view", "assets", "ChromeMuted"),
+                                                  (Page.Documents, "nav.documents", "documents.view", "docs", "ChromeMuted") })
         {
             if (!Can(perm) && _company.Length > 0) continue; // hidden: no role grants the module
             var b = NavButton(Loc.T(key), "Nav" + page, icon, brush);
@@ -393,7 +395,7 @@ public sealed partial class MainWindow : Window
         var title = Loc.T(_page switch
         {
             Page.Records => "records.title", Page.Purchasing => "purchasing.title",
-            Page.Accounts => "accounts.title", Page.Assets => "pam.title", _ => "home.title",
+            Page.Accounts => "accounts.title", Page.Assets => "pam.title", Page.Documents => "doc.title", _ => "home.title",
         });
         Put(Text(title, 27, "TextPrimary", FontWeight.SemiBold, "PageTitle"), 0);
         var counters = _page switch
@@ -415,6 +417,7 @@ public sealed partial class MainWindow : Window
                 Page.Purchasing => Scroll(PurchasingPage()),
                 Page.Accounts => Scroll(AccountsPage()),
                 Page.Assets => PamPage(),
+                Page.Documents => DocumentsPage(),
                 _ => Scroll(HomePage()),
             };
         Put(body, 3);
@@ -760,6 +763,8 @@ public sealed partial class MainWindow : Window
             if (r.State.Length > 0) Pair("col.state", StateName(r.State));
             if (r.Qty.Length > 0) Pair("col.qty", r.Qty, true);
             if (r.Amount.Length > 0) Pair("col.amount", Money.Format(r.Amount), true);
+            var type = r.Kind switch { Scope.Contracts => "contract", Scope.Orders => "po", Scope.Receipts => "receipt", Scope.Invoices => "invoice", _ => "" };
+            if (type.Length > 0 && RecordDocuments(type, r.Ref) is { } docs) s.Children.Add(docs);
         }
         return Card(s, "DetailPane");
     }
@@ -957,6 +962,7 @@ public sealed partial class MainWindow : Window
             go.Click += (_, _) => SubmitInvoice(o.PurchaseOrder, iref.Text ?? "", iqty.Text ?? "", iprice.Text ?? "");
             s.Children.Add(FormGrid(Loc.T("po.invoice"), Gate(go, canCreate, "reason.role"), Field(Loc.T("po.docref"), iref), Field(Loc.T("po.qty"), iqty), Field(Loc.T("po.price"), iprice)));
         }
+        if (RecordDocuments("po", o.PurchaseOrder) is { } docs) s.Children.Add(docs);
         return Card(s, "DetailPane");
     }
 

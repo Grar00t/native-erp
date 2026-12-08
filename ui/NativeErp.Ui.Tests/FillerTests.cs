@@ -54,7 +54,8 @@ public class FillerTests(ITestOutputHelper log)
         var perms = new[] { "accounts.post", "accounts.view", "pam.admin", "pam.custody", "pam.dispose_approve", "pam.dispose_remove",
             "pam.dispose_request", "pam.import", "pam.post", "pam.receive", "pam.request", "pam.review", "pam.scan", "pam.verify",
             "pam.view", "purchasing.approve", "purchasing.create", "purchasing.view", "records.create", "records.view",
-            "workspace.create_company", "workspace.manage_users" };
+            "workspace.create_company", "workspace.manage_users",
+            "documents.view", "documents.create", "documents.edit", "documents.share", "documents.link", "documents.approve", "documents.token" };
         foreach (var lang in new[] { Lang.En, Lang.Ar })
         {
             Loc.Current = lang;
