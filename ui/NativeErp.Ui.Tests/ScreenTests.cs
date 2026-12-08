@@ -85,8 +85,8 @@ public class ScreenTests(ITestOutputHelper log)
             case "records": win.Navigate(Page.Records); Shots.Rows(win); win.Select("TEST-C-1"); Shots.Rows(win); break;
             case "purchasing-viewer": win.Navigate(Page.Purchasing); win.Select("TEST-PO-2"); break;
             case "accounts": win.Navigate(Page.Accounts); break;
-            case "documents": win.DocOpenFromRecord(lease); win.DocShowTab("versions"); break;
-            case "documents-approval": win.DocOpenFromRecord(lease); win.DocShowTab("approval"); break;
+            case "documents": win.DocEngine = null; win.DocOpenFromRecord(lease); win.DocShowTab("versions"); break;
+            case "documents-approval": win.DocEngine = null; win.DocOpenFromRecord(lease); win.DocShowTab("approval"); break;
             case "pam-overview":
                 win.Navigate(Page.Assets); win.PamSelectQueue("overview"); PamWait(win);
                 break;

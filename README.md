@@ -40,21 +40,21 @@ The dotnet tests render every screen in English and Arabic, light and dark, to
 `docs/screens/*.png` with SHA-256 in `docs/screens/manifest.tsv`, and fail on text contrast
 below 4.5:1, text outside its container, or an Arabic layout that is not the mirror of the
 English one (`ScreenTests`). With `ERP_SCALE_DIR=<dir>` set, `ScaleTests` generates 100k,
-500k and 1M documents from a fixed seed and writes `<dir>/measurements.tsv`. The PDF
-conversion tests need LibreOffice (`soffice` on `PATH`, or `NATIVE_ERP_SOFFICE`).
+500k and 1M documents from a fixed seed and writes `<dir>/measurements.tsv`. View as PDF
+converts with LibreOffice (`soffice` on `PATH`, or `NATIVE_ERP_SOFFICE`; `DocumentsTests`).
 `docstore_scale_test` prints p50/p95 of the first page and of title search over 100,000 stored
 documents (fixed seed, 30 runs) and fails if a query plan reads the documents table in full.
 After `scripts/docserver.sh start` (Collabora Online CODE pinned by digest, on 127.0.0.1:9980),
-`ERP_ENGINE_URL=http://127.0.0.1:9980/` with `--filter Category=Engine` opens a stored document
-in headless Chromium (Node with Playwright), saves an edit through the engine as a new version,
-and writes `docs/engine/documents-docx-{en,ar}.png` (`EngineTests`). On Windows,
+`ERP_ENGINE_URL=http://127.0.0.1:9980/` with `--filter Category=Engine` opens a Word, Sheet, Slides
+and PDF file with the app's Open in editor in headless Chromium (Node with Playwright), saves typed
+text in the first three and finds it in the new version (`EngineTests`). On Windows,
 `.\scripts\Test-Desktop.ps1 -Exe <NativeERP.exe> -Evidence <dir>` runs the desktop checks.
 
 ## Run
 `ui/NativeErp.Ui/bin/Release/net8.0/NativeErp.Ui`, or `NativeERP.exe` with `pdfium.dll`. The
 database is `records.sqlite3` in `NATIVE_ERP_WORKSPACE`, else in the per-user data directory;
 the first user to open an empty workspace becomes its administrator. `audit-verify <database>`
-checks the event hash chain: exit 0 valid, 1 invalid, 2 bad arguments. `WopiHost` serves files
-to the engine from a loopback port with tokens that expire and cover one document, one user
-and one permission (`DocumentsTests`). The app does not embed the editor; Open converts a
-version to PDF with LibreOffice and shows it in the PDF inspector (`DocumentsTests`).
+checks the event hash chain: exit 0 valid, 1 invalid, 2 bad arguments. With `ERP_ENGINE_URL` on
+this computer, Open in editor runs `WopiHost` on a loopback port and opens the engine in the system
+browser with an expiring edit or view token for one document and user; a save adds a version, and
+without the variable the button names the start command (`DocumentsTests`, `EngineTests`).

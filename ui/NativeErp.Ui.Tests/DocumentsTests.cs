@@ -319,17 +319,118 @@ public class DocumentsTests(ITestOutputHelper log)
         Assert.Equal(Loc.T("doc.error.TERM_TOO_SHORT"), win.Status);
         win.Close();
     }
+
+    /// <summary>Runs the UI dispatcher until the task ends (async actions continue on the UI thread).</summary>
+    internal static T Pump<T>(System.Threading.Tasks.Task<T> t, int ms = 20_000)
+    {
+        var sw = Stopwatch.StartNew();
+        while (!t.IsCompleted && sw.ElapsedMilliseconds < ms) { Shots.Settle(); Thread.Sleep(5); }
+        Assert.True(t.IsCompleted, $"action did not finish in {ms} ms");
+        Shots.Settle();
+        return t.Result;
+    }
+
+    /// <summary>A loopback stand-in for the engine's discovery document: an edit and a view action per format.</summary>
+    private sealed class Discovery : IDisposable
+    {
+        private readonly HttpListener _l = new();
+        public Uri Base { get; }
+        public Discovery()
+        {
+            var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+            probe.Start();
+            Base = new Uri($"http://127.0.0.1:{((IPEndPoint)probe.LocalEndpoint).Port}/");
+            probe.Stop();
+            _l.Prefixes.Add(Base.ToString());
+            _l.Start();
+            var xml = "<wopi-discovery><net-zone name=\"external-http\"><app name=\"office\">" +
+                      string.Concat(new[] { "docx", "xlsx", "pptx", "pdf" }.SelectMany(e => new[] { "edit", "view" }.Select(a =>
+                          $"<action ext=\"{e}\" name=\"{a}\" urlsrc=\"{Base}browser/test/cool.html?\"/>"))) +
+                      "</app></net-zone></wopi-discovery>";
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                while (_l.IsListening)
+                {
+                    HttpListenerContext c;
+                    try { c = _l.GetContext(); } catch (Exception e) when (e is HttpListenerException or ObjectDisposedException or InvalidOperationException) { return; }
+                    var body = Encoding.UTF8.GetBytes(c.Request.Url!.AbsolutePath == "/hosting/discovery" ? xml : "");
+                    c.Response.StatusCode = body.Length > 0 ? 200 : 404;
+                    c.Response.OutputStream.Write(body);
+                    c.Response.Close();
+                }
+            });
+        }
+        public void Dispose() { try { _l.Stop(); _l.Close(); } catch (ObjectDisposedException) { } }
+    }
+
+    [AvaloniaFact]
+    public void Open_in_editor_gives_the_engine_an_edit_or_a_view_token_by_permission()
+    {
+        using var w = new Workspace();
+        w.SeedCompany();
+        long doc;
+        using (var clerk = w.As(Workspace.Clerk)) doc = clerk.CreateDocument(Co, "TEST-editor", DocKinds.Sheet, DocKinds.Empty("sheet"));
+        using var engine = new Discovery();
+        foreach (var (user, write) in new[] { (Workspace.Clerk, true), (Workspace.Viewer, false) })
+        {
+            var win = Shots.Open(w, Lang.En, ThemeVariant.Light, user);
+            win.DocEngine = null;
+            win.DocOpenFromRecord(doc);
+            Shots.Settle();
+            Assert.False(Tree.Named<Button>(win, "DocEdit").IsEnabled);
+            Assert.Equal(Loc.T("reason.engine"), Tree.Named<TextBlock>(win, "DocEditReason").Text);
+
+            Uri? opened = null;
+            win.OpenInBrowser = u => { opened = u; return true; };
+            win.DocEngine = engine.Base;
+            win.DocOpenFromRecord(doc);
+            Shots.Settle();
+            Assert.True(Tree.Named<Button>(win, "DocEdit").IsEnabled);
+            var url = Pump(win.DocEdit());
+            Assert.NotNull(url);
+            Assert.Equal(url, opened);
+            Assert.True(url!.IsLoopback);
+            // The one-time page posts the token to the engine in a form body; the URL carries no token.
+            var page = Http.GetStringAsync(url).Result;
+            var action = WebUtility.HtmlDecode(Regex.Match(page, "action=\"([^\"]+)\"").Groups[1].Value);
+            Assert.StartsWith(engine.Base + "browser/test/cool.html?WOPISrc=", action);
+            var access = WebUtility.HtmlDecode(Regex.Match(page, "name=\"access_token\" value=\"([^\"]+)\"").Groups[1].Value);
+            Assert.DoesNotContain(access, url.ToString() + action);
+            var info = Get(win.DocHost!, $"wopi/files/{doc}", access);
+            Assert.Equal(HttpStatusCode.OK, info.StatusCode);
+            Assert.Equal(write, JsonDocument.Parse(info.Content.ReadAsStringAsync().Result).RootElement.GetProperty("UserCanWrite").GetBoolean());
+            Assert.Equal(HttpStatusCode.NotFound, Http.GetAsync(url).Result.StatusCode); // the page opens once
+            log.WriteLine($"{user}: {url.GetLeftPart(UriPartial.Authority)}/host/…, UserCanWrite {write}");
+            win.Close();
+        }
+
+        // An engine address where nothing answers: a sentence, and no browser opens.
+        var down = Shots.Open(w, Lang.Ar, ThemeVariant.Light, Workspace.Clerk);
+        var called = false;
+        down.OpenInBrowser = _ => called = true;
+        down.DocEngine = new Uri("http://127.0.0.1:1/");
+        down.DocOpenFromRecord(doc);
+        Assert.Null(Pump(down.DocEdit()));
+        Assert.False(called);
+        Assert.Equal(Loc.T("doc.reason.engine.down", down.DocEngine), down.Status);
+        log.WriteLine("engine down: " + down.Status);
+        down.Close();
+    }
 }
 
-/// <summary>The document engine through the file host: runs only when ERP_ENGINE_URL names a running
-/// engine (scripts/docserver.sh start), selected with --filter Category=Engine.</summary>
+/// <summary>The document engine end to end: "Open in editor" in the app starts the loopback file host and
+/// opens the engine; a browser (headless Chromium) types into the file and saves; the app shows the new
+/// version, whose bytes contain the typed text. Runs only when ERP_ENGINE_URL names a running engine
+/// (scripts/docserver.sh start), selected with --filter Category=Engine.</summary>
 [Trait("Category", "Engine")]
 public class EngineTests(ITestOutputHelper log)
 {
-    private const string Shot = """
+    internal const string Typed = "TEST engine edit";
+
+    private const string Script = """
         const { chromium } = require('playwright');
         (async () => {
-          const [url, out] = process.argv.slice(2);
+          const [url, out, kind, typed] = process.argv.slice(2);
           const browser = await chromium.launch();
           const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
           const external = new Set();
@@ -355,40 +456,72 @@ public class EngineTests(ITestOutputHelper log)
             if (await close.count()) { await close.click(); await page.waitForTimeout(700); }
           }
           const stillOpen = await open();
+          const k = page.keyboard;
+          if (kind === 'word') { await page.mouse.click(560, 400); await k.press('Control+End'); await k.type(' ' + typed); }
+          if (kind === 'sheet') { await page.mouse.click(560, 400); await k.type(typed); await k.press('Enter'); }
+          // Slides: select the first placeholder (the title) with Tab, start editing it with Enter.
+          if (kind === 'slides') { await page.mouse.click(560, 400); await k.press('Escape'); await k.press('Escape'); await k.press('Tab'); await k.press('Enter'); await k.type(typed); await k.press('Escape'); }
+          await page.waitForTimeout(1500);
           await page.screenshot({ path: out });
-          await page.mouse.click(560, 400);
-          await page.keyboard.press('Control+End');
-          await page.keyboard.type(' TEST engine edit');
-          await page.keyboard.press('Control+s');
-          await page.waitForTimeout(10000);
+          if (kind !== 'pdf') { await k.press('Control+s'); await page.waitForTimeout(10000); }
           await page.close();
           console.log(JSON.stringify({ chromium: browser.version(), external: [...external], dismissed, stillOpen }));
           await browser.close();
         })().catch(e => { console.error(e.message); process.exit(1); });
         """;
 
-    [Theory]
-    [InlineData("en")]
-    [InlineData("ar")]
-    public void Engine_renders_a_stored_document_and_saves_an_edit_as_a_new_version(string lang)
+    /// <summary>Text of every XML part of an OOXML package.</summary>
+    internal static string PackageText(byte[] package)
+    {
+        using var zip = new ZipArchive(new MemoryStream(package), ZipArchiveMode.Read);
+        var sb = new StringBuilder();
+        foreach (var e in zip.Entries.Where(e => e.FullName.EndsWith(".xml", StringComparison.Ordinal)))
+            using (var r = new StreamReader(e.Open())) sb.Append(r.ReadToEnd());
+        return sb.ToString();
+    }
+
+    [AvaloniaTheory]
+    [InlineData("word", "en")]
+    [InlineData("word", "ar")]
+    [InlineData("sheet", "en")]
+    [InlineData("sheet", "ar")]
+    [InlineData("slides", "en")]
+    [InlineData("slides", "ar")]
+    [InlineData("pdf", "en")]
+    public void Editor_opened_from_the_app_saves_an_edit_as_a_new_version(string kind, string lang)
     {
         var engine = Environment.GetEnvironmentVariable("ERP_ENGINE_URL");
         Assert.False(string.IsNullOrEmpty(engine), "set ERP_ENGINE_URL to a running engine (scripts/docserver.sh start)");
         using var w = new Workspace();
         w.SeedCompany();
-        using var clerk = w.As(Workspace.Clerk);
-        var bytes = DocumentsTests.WordWith(lang == "ar" ? "عقد إيجار المكتب TEST — النسخة الأولى" : "Office lease TEST — first version", lang == "ar");
-        var doc = clerk.CreateDocument(Workspace.Company, lang == "ar" ? "عقد الإيجار TEST" : "TEST-office-lease", DocKinds.Word, bytes);
-        using var host = new WopiHost(w.Db, new Uri(engine!));
-        var lines = new List<string>();
-        host.Logged += l => { lock (lines) lines.Add(l); };
-        var url = host.Launch(clerk, Workspace.Company, doc, edit: true, lang);
+        var bytes = kind switch
+        {
+            "word" => DocumentsTests.WordWith(lang == "ar" ? "عقد إيجار المكتب TEST — النسخة الأولى" : "Office lease TEST — first version", lang == "ar"),
+            "pdf" => File.ReadAllBytes(ToolTests.WritePdf(w.Dir)),
+            _ => DocKinds.Empty(kind),
+        };
+        var mime = DocumentsTests.Mime(kind);
+        long doc;
+        using (var clerk = w.As(Workspace.Clerk))
+            doc = clerk.CreateDocument(Workspace.Company, (lang == "ar" ? "مستند TEST " : "TEST-") + kind, mime, bytes);
 
-        var script = Path.Combine(w.Dir, "shot.js");
-        File.WriteAllText(script, Shot);
-        var png = Path.Combine(Shots.Root, "docs", "engine", $"documents-docx-{lang}.png");
+        var win = Shots.Open(w, lang == "ar" ? Lang.Ar : Lang.En, ThemeVariant.Light, Workspace.Clerk);
+        win.DocEngine = new Uri(engine!);
+        Uri? opened = null;
+        win.OpenInBrowser = u => { opened = u; return true; };
+        win.DocOpenFromRecord(doc);
+        var url = DocumentsTests.Pump(win.DocEdit());
+        Assert.True(url != null, "Open in editor failed: " + win.Status);
+        Assert.Equal(url, opened);
+        var lines = new List<string>();
+        win.DocHost!.Logged += l => { lock (lines) lines.Add(l); };
+
+        var script = Path.Combine(w.Dir, "edit.js");
+        File.WriteAllText(script, Script);
+        var ext = DocKinds.Extension(mime).TrimStart('.');
+        var png = Path.Combine(Shots.Root, "docs", "engine", $"documents-{ext}-{lang}.png");
         var psi = new ProcessStartInfo("node") { RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = w.Dir };
-        foreach (var a in new[] { script, url.ToString(), png }) psi.ArgumentList.Add(a);
+        foreach (var a in new[] { script, url!.ToString(), png, kind, Typed }) psi.ArgumentList.Add(a);
         var sw = Stopwatch.StartNew();
         using var p = Process.Start(psi)!;
         var stdout = p.StandardOutput.ReadToEndAsync();
@@ -396,29 +529,44 @@ public class EngineTests(ITestOutputHelper log)
         Assert.True(p.WaitForExit(180_000), "browser did not finish in 180 s");
         log.WriteLine($"node exit {p.ExitCode} after {sw.ElapsedMilliseconds} ms: {stdout.Result.Trim()} {stderr.Result.Trim()}");
         // The engine releases its lock when it unloads the closed document; keep the host up until then (at most 30 s).
-        bool Unlocked() { lock (lines) return lines.Any(l => l == $"POST /wopi/files/{doc} 200 UNLOCK"); }
+        bool Seen(string line) { lock (lines) return lines.Contains(line); }
         var wait = Stopwatch.StartNew();
-        while (!Unlocked() && wait.ElapsedMilliseconds < 30_000) Thread.Sleep(200);
-        log.WriteLine($"unlock seen after {wait.ElapsedMilliseconds} ms: {Unlocked()}");
+        if (Seen($"POST /wopi/files/{doc} 200 LOCK") || kind != "pdf")
+            while (!Seen($"POST /wopi/files/{doc} 200 UNLOCK") && wait.ElapsedMilliseconds < 30_000) Thread.Sleep(200);
+        log.WriteLine($"unlock seen after {wait.ElapsedMilliseconds} ms: {Seen($"POST /wopi/files/{doc} 200 UNLOCK")}");
         string[] seen;
         lock (lines) seen = lines.ToArray();
         foreach (var l in seen) log.WriteLine("host: " + l);
         Assert.Equal(0, p.ExitCode);
         var result = JsonDocument.Parse(stdout.Result.Trim().Split('\n').Last()).RootElement;
         Assert.Equal(0, result.GetProperty("external").GetArrayLength()); // the page made no request off this machine
-
         Assert.Contains(seen, l => l.StartsWith($"GET /wopi/files/{doc} 200 write", StringComparison.Ordinal));
         Assert.Contains(seen, l => l.StartsWith($"GET /wopi/files/{doc}/contents 200", StringComparison.Ordinal));
-        Assert.Contains(seen, l => Regex.IsMatch(l, $@"^POST /wopi/files/{doc}/contents 200 version \d+$"));
-        var detail = clerk.DocumentDetail(Workspace.Company, doc);
-        Assert.True(detail.Versions.Count >= 2, "the engine's save did not add a version");
-        Assert.NotEqual(DocumentsTests.Sha(bytes), detail.Versions.Single(v => v.Id == detail.Document.Version).Sha256);
-        Assert.Equal(DocumentsTests.Sha(bytes), DocumentsTests.Sha(clerk.ReadDocument(Workspace.Company, doc, detail.Versions.Min(v => v.Id))));
+
+        Shots.Settle(); // the host's "saved" notice reloads the detail on the UI thread
+        var detail = win.DocCurrent!;
+        if (kind == "pdf")
+        {
+            Assert.DoesNotContain(seen, l => l.Contains("/contents 200 version", StringComparison.Ordinal));
+            Assert.Single(detail.Versions);
+        }
+        else
+        {
+            Assert.Contains(seen, l => Regex.IsMatch(l, $@"^POST /wopi/files/{doc}/contents 200 version \d+$"));
+            Assert.Equal(2, detail.Versions.Count);
+            Assert.Equal(Loc.T("doc.version.of", 2, 2), Tree.Named<TextBlock>(win, "DocVersion").Text);
+            var saved = win.Store!.ReadDocument(Workspace.Company, doc);
+            Assert.Contains(Typed, PackageText(saved));
+            Assert.DoesNotContain(Typed, PackageText(bytes));
+            Assert.Equal(DocumentsTests.Sha(bytes), DocumentsTests.Sha(win.Store!.ReadDocument(Workspace.Company, doc, detail.Versions.Min(v => v.Id))));
+            log.WriteLine($"{kind} {lang}: version 2 sha256 {DocumentsTests.Sha(saved)[..16]}, {saved.Length} B, contains \"{Typed}\"");
+        }
 
         var image = Regex.Match(File.ReadAllText(Path.Combine(Shots.Root, "scripts", "docserver.sh")), "IMAGE=\"([^\"]+)\"").Groups[1].Value;
         var manifest = Path.Combine(Shots.Root, "docs", "engine", "manifest.tsv");
         var rows = File.ReadAllLines(manifest).Where(l => !l.StartsWith(Path.GetFileName(png) + "\t", StringComparison.Ordinal)).ToList();
-        rows.Add($"{Path.GetFileName(png)}\t{DocumentsTests.Sha(File.ReadAllBytes(png))}\t{image}\t{lang}\theadless Chromium {result.GetProperty("chromium").GetString()} (Playwright) via WopiHost, versions {detail.Versions.Count}");
+        rows.Add($"{Path.GetFileName(png)}\t{DocumentsTests.Sha(File.ReadAllBytes(png))}\t{image}\t{lang}\theadless Chromium {result.GetProperty("chromium").GetString()} (Playwright) via the app's Open in editor, versions {detail.Versions.Count}");
         File.WriteAllLines(manifest, new[] { rows[0] }.Concat(rows.Skip(1).OrderBy(l => l, StringComparer.Ordinal)));
+        win.Close();
     }
 }
