@@ -87,11 +87,12 @@ static int allow_additive_pam_schema(sqlite3 *db, Store *reference) {
 static int schema_matches(sqlite3 *db) {
     Store reference;
     int version = one_value(db, "PRAGMA user_version", "1") == SQLITE_OK ? 1 : 2;
-    int costing = store_has_costing(db), ext = store_has_ext(db), pam = store_has_pam(db);
-    if (costing < 0 || ext < 0 || pam < 0 ||
+    int costing = store_has_costing(db), ext = store_has_ext(db), pam = store_has_pam(db),
+        docs = store_has_docs(db);
+    if (costing < 0 || ext < 0 || pam < 0 || docs < 0 ||
         !store_schema_reference_for_costing(&reference, version,
                                             (costing ? STORE_COSTING : 0) | (ext ? STORE_EXT : 0) |
-                                                (pam ? STORE_PAM : 0)))
+                                                (pam ? STORE_PAM : 0) | (docs ? STORE_DOCS : 0)))
         return 0;
     if (pam && !allow_additive_pam_schema(db, &reference)) {
         store_close(&reference);

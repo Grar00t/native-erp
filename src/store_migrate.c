@@ -7,6 +7,7 @@
 #include "audit_schema.h"
 #include "ext_schema.h"
 #include "pam_schema.h"
+#include "docstore_schema.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -170,6 +171,16 @@ static int install_pam_incremental(Store *s) {
     return (member || (exec(s, pam_member_schema_sql) && exec(s, pam_member_backfill_sql))) &&
            (document || exec(s, pam_document_schema_sql));
 }
+int store_has_docs(sqlite3 *db) {
+    return has_table(db, "documents");
+}
+/* Requires the extension (users, roles) and the company table. */
+static int install_docs(Store *s) {
+    for (size_t i = 0; docstore_schema_sql[i]; ++i)
+        if (!exec(s, docstore_schema_sql[i]))
+            return 0;
+    return exec(s, docstore_roles_sql);
+}
 static int install_ext(Store *s) {
     for (size_t i = 0; ext_schema_sql[i]; ++i)
         if (!exec(s, ext_schema_sql[i]))
@@ -219,11 +230,12 @@ static int build_schema_v2(Store *s, int costing) {
         return 0;
     return purchase_rebuild_valuation(s) && audit_migrate(s) &&
            (!(costing & STORE_EXT) || install_ext(s)) &&
-           (!(costing & STORE_PAM) || install_pam(s)) && exec(s, "PRAGMA user_version=2");
+           (!(costing & STORE_PAM) || install_pam(s)) &&
+           (!(costing & STORE_DOCS) || install_docs(s)) && exec(s, "PRAGMA user_version=2");
 }
 
 static int store_schema_v2(Store *s) {
-    return build_schema_v2(s, STORE_COSTING | STORE_EXT | STORE_PAM);
+    return build_schema_v2(s, STORE_COSTING | STORE_EXT | STORE_PAM | STORE_DOCS);
 }
 
 int store_schema_reference_for_costing(Store *s, int version, int costing) {
@@ -310,6 +322,11 @@ int store_prepare_schema(Store *s, const char *path, int create) {
             ok = install_pam(s) || error(s, "PAM_INSTALL_FAILED");
         if (ok && pam)
             ok = install_pam_incremental(s) || error(s, "PAM_UPGRADE_FAILED");
+        int docs = ok ? store_has_docs(s->db) : 0;
+        if (ok && docs < 0)
+            ok = error(s, sqlite3_errmsg(s->db));
+        else if (ok && !docs)
+            ok = install_docs(s) || error(s, "DOCUMENTS_INSTALL_FAILED");
     }
     if (ok)
         ok = exec(s, "COMMIT");
