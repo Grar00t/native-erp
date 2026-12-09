@@ -21,7 +21,7 @@ set(PDFium_DIR "${CMAKE_SOURCE_DIR}/.deps/${platform}" CACHE PATH "PDFium packag
 find_package(PDFium CONFIG REQUIRED)
 add_library(records src/store.c src/store_migrate.c src/recovery.c src/order.c src/dashboard_query.c
  src/purchase.c src/accounts.c src/tax.c src/hash.c src/export.c src/audit.c src/access.c src/pam.c src/sheet.c
- src/docstore.c)
+ src/docstore.c src/clock.c)
 target_include_directories(records PUBLIC src)
 set_target_properties(records PROPERTIES POSITION_INDEPENDENT_CODE ON)
 # Shared C core for the Avalonia front end (P/Invoke). Same records code, same ctest suite.
@@ -83,7 +83,7 @@ endif()
 add_executable(audit-verify src/audit_verify.c)
 target_link_libraries(audit-verify PRIVATE records)
 if(BUILD_TESTING)
- foreach(kind sheet pam migrate_v1_v2 three_way_match price_variance valuation_avg valuation_balance fifo trial_balance period_lock hash_chain docstore docstore_scale)
+ foreach(kind sheet pam clock migrate_v1_v2 three_way_match price_variance valuation_avg valuation_balance fifo trial_balance period_lock hash_chain docstore docstore_scale)
   add_executable(${kind}_test tests/${kind}_test.c)
   target_link_libraries(${kind}_test PRIVATE records)
   add_test(NAME ${kind}_test COMMAND ${CMAKE_COMMAND} -Dkind=${kind}

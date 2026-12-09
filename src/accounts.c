@@ -1,3 +1,4 @@
+#include "clock.h"
 #include "accounts.h"
 #include "audit.h"
 #include <inttypes.h>
@@ -306,7 +307,7 @@ int accounts_post(Store *s, const char *company, const char *ref, const char *da
 int accounts_legacy(Store *s, const char *company, const char *ref) {
     if (!s || !s->db || sqlite3_get_autocommit(s->db))
         return fail(s, "TRANSACTION_REQUIRED");
-    time_t now = time(NULL);
+    time_t now = (time_t)(erp_clock_now_ms() / 1000);
     struct tm *utc = gmtime(&now);
     char date[11];
     if (!utc || strftime(date, sizeof date, "%Y-%m-%d", utc) != 10)

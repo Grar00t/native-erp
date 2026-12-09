@@ -143,7 +143,7 @@ public class DocumentsTests(ITestOutputHelper log)
         var shortLived = clerk.DocumentToken(Co, a, "view", 1);
         Assert.Equal(HttpStatusCode.OK, Get(host, $"wopi/files/{a}", WopiHost.AccessToken(Workspace.Clerk, view)).StatusCode);
         Assert.Contains("200 read", Line(lines, 0)); // a view token reports UserCanWrite false
-        Thread.Sleep(2100);
+        ErpClock.Advance(TimeSpan.FromMilliseconds(2100));
 
         var deniedBefore = clerk.DocumentDetail(Co, a).Activity.Count(e => e.Action == "DENIED");
         var cases = new (string Name, Func<HttpResponseMessage> Call, string Reason)[]
