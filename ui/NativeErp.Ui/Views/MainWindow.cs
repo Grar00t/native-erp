@@ -263,10 +263,11 @@ public sealed partial class MainWindow : Window
     private Control BuildNav()
     {
         var items = new StackPanel { Spacing = Sp(1), Margin = new Thickness(Sp(3), Sp(4)) };
-        var mark = new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(2), Child = Text("N", 14, "AccentText", FontWeight.Bold) }
-            .Brush(Border.BackgroundProperty, "Accent");
-        ((TextBlock)mark.Child!).HorizontalAlignment = HorizontalAlignment.Center;
-        ((TextBlock)mark.Child!).VerticalAlignment = VerticalAlignment.Center;
+        // C11 mark on its own paper tile so the navy/orange glyph reads in both themes.
+        var logo = new Image { Source = new Avalonia.Media.Imaging.Bitmap(Avalonia.Platform.AssetLoader.Open(new Uri("avares://NativeErp.Ui/Assets/c11-mark.png"))), Stretch = Stretch.Uniform };
+        RenderOptions.SetBitmapInterpolationMode(logo, Avalonia.Media.Imaging.BitmapInterpolationMode.HighQuality);
+        AutomationProperties.SetName(logo, "C11");
+        var mark = new Border { Width = 32, Height = 32, CornerRadius = new CornerRadius(4), Background = new SolidColorBrush(Color.Parse("#F6F4F0")), Child = logo };
         var name = Text(Loc.T("app"), 18, "ChromeText", FontWeight.SemiBold, "Brand");
         name.FlowDirection = FlowDirection.LeftToRight;
         name.VerticalAlignment = VerticalAlignment.Center;
