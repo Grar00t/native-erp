@@ -475,6 +475,8 @@ public sealed partial class MainWindow
             queues.Children.Add(chip);
         }
         queues.Margin = new Thickness(0, Sp(3), 0, Sp(4));
+        // A section with one queue would repeat its own name as a second chip.
+        if (PamSections.First(s => s.Section == _pamSection).Queues.Length == 1) { queues.IsVisible = false; top.Margin = new Thickness(0, 0, 0, Sp(4)); }
 
         var layout = new Grid { Name = "PamLayout" };
         layout.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
@@ -680,13 +682,12 @@ public sealed partial class MainWindow
         }
 
         var members = shell.Members.Where(m => m["department"] == selected).ToList();
-        var widths = new[] { new GridLength(180), new GridLength(140), new GridLength(1, GridUnitType.Star), new GridLength(160) };
-        var table = new Grid { Name = "WorkspaceMembers" };
-        table.RowDefinitions.Add(new RowDefinition(RowHeight, GridUnitType.Pixel));
-        var header = Columns(widths.ToList());
-        header.Height = RowHeight;
+        var widths = new[] { new GridLength(180), new GridLength(176), new GridLength(1, GridUnitType.Star), new GridLength(120) };
         var keys = new[] { "pam.workspace.user", "pam.workspace.role", "pam.workspace.locations", "pam.workspace.groups" };
-        for (int i = 0; i < keys.Length; i++) header.Children.Add(Cell(Loc.T(keys[i]), i, false, "TextSecondary", FontWeight.SemiBold, 11));
+        var fitted = Fit(keys, widths);
+        var table = new Grid { Name = "WorkspaceMembers" };
+        table.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        var header = Header(keys, widths);
         Grid.SetRow(header, 0);
         table.Children.Add(header);
         var rows = Stack(0);
@@ -697,7 +698,7 @@ public sealed partial class MainWindow
             var locations = string.Join(", ", shell.Locations.Where(l => l["department"] == selected && l["custodian"] == user).Select(l => l["s_loc"]));
             var groups = string.Join(", ", shell.Members.Where(m => m["user"] == user).Select(m => m["department"]).Distinct());
             var values = new[] { user, Loc.T("pam.role." + member["role"]), locations.Length > 0 ? locations : "—", groups };
-            var line = Columns(widths.ToList());
+            var line = Columns(fitted);
             line.Height = RowHeight;
             for (int i = 0; i < values.Length; i++)
             {
@@ -756,8 +757,8 @@ public sealed partial class MainWindow
         var star = new GridLength(1, GridUnitType.Star);
         return queue switch
         {
-            "exceptions" => new[] { ("pam.col.type", "kind", W(168), false), ("pam.col.tag", "tag", W(116), true), ("pam.col.description", "description", star, false),
-                ("pam.col.oracle", "oracle_s_loc", W(116), true), ("pam.col.scanned", "scanned_s_loc", W(124), true), ("pam.col.age", "age_days", W(88), true), ("pam.col.state", "state", W(96), false) },
+            "exceptions" => new[] { ("pam.col.type", "kind", W(152), false), ("pam.col.tag", "tag", W(116), true), ("pam.col.description", "description", star, false),
+                ("pam.col.oracle", "oracle_s_loc", W(124), true), ("pam.col.scanned", "scanned_s_loc", W(124), true), ("pam.col.age", "age_days", W(80), true), ("pam.col.state", "state", W(88), false) },
             "approvals" or "transfers" => new[] { ("pam.col.tag", "tag", W(120), true), ("pam.col.description", "description", star, false), ("pam.col.from", "from_s_loc", W(120), true),
                 ("pam.col.to", "to_s_loc", W(120), true), ("pam.col.move", "move_type", W(104), false), ("pam.col.state", "state", W(104), false) },
             "ready" => new[] { ("pam.col.tag", "tag", W(120), true), ("pam.col.description", "description", star, false), ("pam.col.from", "from_s_loc", W(120), true),
@@ -780,9 +781,9 @@ public sealed partial class MainWindow
         _ => r[field],
     };
 
-    private Control PamRowView(PamRow r, (string Key, string Field, GridLength Width, bool Ltr)[] cols)
+    private Control PamRowView(PamRow r, (string Key, string Field, GridLength Width, bool Ltr)[] cols, ColumnSpec[] fitted)
     {
-        var row = Columns(cols.Select(c => c.Width).ToList());
+        var row = Columns(fitted);
         row.Height = RowHeight;
         for (int i = 0; i < cols.Length; i++)
         {
@@ -802,17 +803,15 @@ public sealed partial class MainWindow
     private Control PamTable()
     {
         var cols = PamColumnsFor(_pamQueue);
-        var header = Columns(cols.Select(c => c.Width).ToList());
-        header.Height = RowHeight;
-        for (int i = 0; i < cols.Length; i++)
-            header.Children.Add(Cell(Loc.T(cols[i].Key), i, false, "TextSecondary", FontWeight.SemiBold, 11));
+        var header = Header(cols.Select(c => c.Key).ToList(), cols.Select(c => c.Width).ToList());
+        var fitted = Fit(cols.Select(c => c.Key).ToList(), cols.Select(c => c.Width).ToList());
         var head = new Border { Child = header, BorderThickness = new Thickness(0, 0, 0, 1) }.Brush(Border.BorderBrushProperty, "Border");
         head.Brush(Border.BackgroundProperty, "SurfaceAlt");
 
         var list = new ListBox
         {
             Name = "PamList", ItemsSource = _pamRows, Background = Brushes.Transparent, Classes = { "table" },
-            ItemTemplate = new FuncDataTemplate<PamRow>((r, _) => r == null ? new Panel() : PamRowView(r, cols)),
+            ItemTemplate = new FuncDataTemplate<PamRow>((r, _) => r == null ? new Panel() : PamRowView(r, cols, fitted)),
             SelectionMode = SelectionMode.Single,
         };
         list.SelectedItem = _pamRows.FirstOrDefault(r => r.Id == _pamSelected);
@@ -1254,8 +1253,7 @@ public sealed partial class MainWindow
             var items = view.ValueKind == JsonValueKind.Object ? view.GetProperty(part) : default;
             var n = items.ValueKind == JsonValueKind.Array ? items.GetArrayLength() : 0;
             list.Children.Add(Text(Loc.T("pam.session." + part, n.ToString(CultureInfo.InvariantCulture)), 18, "TextPrimary", FontWeight.SemiBold, "Session-" + part));
-            if (n == 0) list.Children.Add(Text(Loc.T("pam.none"), 14, "TextSecondary"));
-            else foreach (var e in items.EnumerateArray())
+            foreach (var e in items.EnumerateArray())
             {
                 string R(string k) => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
                 list.Children.Add(new Border

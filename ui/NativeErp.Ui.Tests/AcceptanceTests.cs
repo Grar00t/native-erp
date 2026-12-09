@@ -27,7 +27,7 @@ public class AcceptanceTests
         var win = Shots.Open(w, Lang.Ar, ThemeVariant.Light);
         Assert.True(Tree.Has(win, "EmptyState"));
         Assert.True(Tree.Has(win, "CreateCompany"));
-        for (int i = 0; i < 6; i++) Assert.Equal("0", Tree.Named<TextBlock>(win, "Kpi" + i).Text);
+        for (int i = 0; i < 6; i++) Assert.False(Tree.Has(win, "KpiCard" + i), "no counters before a company exists");
         Assert.Equal(Avalonia.Media.FlowDirection.RightToLeft, win.FlowDirection);
         win.Close();
     }
@@ -140,8 +140,10 @@ public class AcceptanceTests
         Tree.Named<TextBox>(win, "CompanyName").Text = "TEST company";
         Click(win, "SaveCompany");
         Assert.Equal("TEST-CO", win.Company);
-        Assert.Equal("1", Tree.Named<TextBlock>(win, "Kpi0").Text);
+        Assert.Single(win.Store.Companies());
         Assert.False(Tree.Has(win, "EmptyState"));
+        win.Navigate(Page.Records); // the new company's counters start at zero
+        for (int i = 1; i <= 5; i++) Assert.Equal("0", Tree.Named<TextBlock>(win, "Kpi" + i).Text);
         win.Close();
     }
 

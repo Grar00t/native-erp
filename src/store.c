@@ -1,4 +1,5 @@
 #include "store.h"
+#include "clock.h"
 #include "store_migrate.h"
 #include "purchase.h"
 #include "accounts.h"
@@ -58,8 +59,8 @@ int store_schema_v1(sqlite3 *db) {
 }
 static int open_store(Store *s, const char *path, int create) {
     memset(s, 0, sizeof *s);
-    if (sqlite3_open_v2(path, &s->db, SQLITE_OPEN_READWRITE | (create ? SQLITE_OPEN_CREATE : 0), NULL) !=
-        SQLITE_OK) {
+    if (sqlite3_open_v2(path, &s->db, SQLITE_OPEN_READWRITE | (create ? SQLITE_OPEN_CREATE : 0),
+                        erp_clock_vfs_name()) != SQLITE_OK) {
         fail(s, s->db ? sqlite3_errmsg(s->db) : "OPEN_FAILED");
         store_close(s);
         return 0;

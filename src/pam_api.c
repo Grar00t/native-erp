@@ -509,12 +509,12 @@ ERP_API char *erp_pam_session(Store *s, const char *user, const char *company, i
          "SELECT a.id,a.tag,a.description,a.serial,a.s_loc,c.scanned_at FROM pam_scan c JOIN "
          "pam_session x ON x.id=c.session JOIN pam_asset a ON a.company=x.company AND a.tag=c.tag "
          "AND a.retired_ref IS NULL WHERE c.session=?1 AND x.company=?2 AND a.s_loc=x.s_loc ORDER "
-         "BY c.scanned_at DESC LIMIT 500"},
+         "BY c.scanned_at DESC, c.tag ASC LIMIT 500"},
         {"unexpected",
          "SELECT coalesce(a.id,0) id,c.tag,a.description,a.serial,a.s_loc,c.scanned_at FROM "
          "pam_scan c JOIN pam_session x ON x.id=c.session LEFT JOIN pam_asset a ON "
          "a.company=x.company AND a.tag=c.tag AND a.retired_ref IS NULL WHERE c.session=?1 AND "
-         "x.company=?2 AND (a.id IS NULL OR a.s_loc<>x.s_loc) ORDER BY c.scanned_at DESC LIMIT "
+         "x.company=?2 AND (a.id IS NULL OR a.s_loc<>x.s_loc) ORDER BY c.scanned_at DESC, c.tag ASC LIMIT "
          "500"},
         {"missing",
          "SELECT a.id,a.tag,a.description,a.serial,a.s_loc,NULL scanned_at FROM pam_session x JOIN "

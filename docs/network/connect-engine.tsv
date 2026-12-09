@@ -1,0 +1,6 @@
+class	syscall	address	port	result	count
+loopback	bind	127.0.0.1	9980	0	1
+loopback	connect	127.0.0.1	34085	EINPROGRESS	5
+loopback	connect	127.0.0.1	37601	EINPROGRESS	4
+loopback	connect	127.0.0.1	37601	unfinished	1
+loopback	connect	127.0.0.1	9980	EINPROGRESS	10

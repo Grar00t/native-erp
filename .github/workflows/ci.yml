@@ -142,6 +142,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y dotnet-sdk-8.0 libsqlite3-dev
+          # DocumentsTests convert every stored format to PDF with headless LibreOffice.
+          sudo apt-get install -y --no-install-recommends libreoffice-writer libreoffice-calc libreoffice-impress
       - name: Pinned Linux PDFium
         run: |
           curl --fail --location --retry 3 -o "$RUNNER_TEMP/pdfium.tgz" https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/8179/pdfium-linux-x64.tgz

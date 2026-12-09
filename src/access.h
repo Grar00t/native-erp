@@ -12,6 +12,10 @@ int access_allowed(Store *s, const char *user, const char *company, const char *
    scope or an unknown company), sets s->error to "DENIED:<module>.<action>" and returns 0. */
 int access_require(Store *s, const char *user, const char *company, const char *module,
                    const char *action, const char *target);
+/* Records a denial (reason NULL means NO_PERMISSION) and sets s->error to
+   "DENIED:<module>.<action>[:<reason>]". Always returns 0. Call outside a write transaction. */
+int access_deny(Store *s, const char *user, const char *company, const char *module,
+                const char *action, const char *target, const char *reason);
 
 /* The first user of an empty user table becomes admin of every company. Returns 1 when
    `user` exists afterwards. */
