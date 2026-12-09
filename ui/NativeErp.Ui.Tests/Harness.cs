@@ -23,6 +23,11 @@ namespace NativeErp.Ui.Tests;
 
 public static class TestApp
 {
+    // Screens and manifests must not depend on wall-clock time: every store reads this one instant.
+    [System.Runtime.CompilerServices.ModuleInitializer]
+    internal static void FixClock() => ErpClock.Fix(Epoch);
+    public static readonly DateTimeOffset Epoch = new(2026, 1, 15, 9, 0, 0, TimeSpan.Zero);
+
     // Real Skia rendering so frames contain shaped glyphs, not headless stubs.
     public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>()
         .UseSkia()
@@ -36,7 +41,7 @@ public sealed class Workspace : IDisposable
 {
     public string Dir { get; } = Path.Combine(Path.GetTempPath(), "erp-ui-" + Guid.NewGuid().ToString("N"));
     public string Db => Path.Combine(Dir, "records.sqlite3");
-    public Workspace() => Directory.CreateDirectory(Dir);
+    public Workspace() { Directory.CreateDirectory(Dir); ErpClock.Fix(TestApp.Epoch); } // each test starts at the same instant, whatever ran before
     public void Dispose() { try { Directory.Delete(Dir, true); } catch (IOException) { } }
 
     public const string Company = "TEST-CO";

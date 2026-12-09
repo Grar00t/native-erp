@@ -23,6 +23,10 @@
 #endif
 
 #include "json.h"
+#include "clock.h"
+
+/* Fixes the core clock for deterministic runs (tests, screenshots); pass INT64_MIN for real time. */
+ERP_API void erp_set_clock_ms(long long unix_ms) { erp_clock_set((int64_t)unix_ms); }
 
 /* Diagnostics: with ERP_PROFILE_MS=<n>, statements slower than n ms are appended to the file
    named by ERP_PROFILE_FILE (or stderr). */

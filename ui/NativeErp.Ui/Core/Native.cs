@@ -12,6 +12,7 @@ internal static partial class Native
 
     [LibraryImport(Lib, StringMarshalling = U)] internal static partial IntPtr erp_open(string path);
     [LibraryImport(Lib)] internal static partial int erp_is_open(IntPtr s);
+    [LibraryImport(Lib)] internal static partial void erp_set_clock_ms(long unixMs);
     [LibraryImport(Lib)] internal static partial IntPtr erp_error(IntPtr s);
     [LibraryImport(Lib)] internal static partial void erp_close(IntPtr s);
     [LibraryImport(Lib)] internal static partial void erp_free(IntPtr p);
