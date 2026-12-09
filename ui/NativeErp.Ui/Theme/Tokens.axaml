@@ -1,6 +1,6 @@
 <!-- Design tokens: the only place colours, spacing and type sizes are defined.
-     Values are NIYAH-STYLE-04, unchanged. Contrast (WCAG 2.x, computed): ink2 on panel 7.29 light /
-     7.66 dark; white on navy 13.77; ink on dark fill 4.59. Two pairs are below AA and are not used as
+     Values are NIYAH-STYLE-04 layout; accent re-hued from navy to teal. Contrast (WCAG 2.x, computed): ink2 on panel 7.29 light /
+     7.35 dark; white on teal 9.39; white on dark fill 4.76. Two pairs are below AA and are not used as
      text: amber on panel/selection/track (4.48/4.31/3.98) and hairline as a control border (1.36/1.43);
      control borders use ink2 instead. -->
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
@@ -35,7 +35,7 @@
       <SolidColorBrush x:Key="Chrome" Color="#F3F2EE" />
       <SolidColorBrush x:Key="ChromeText" Color="#181A1B" />
       <SolidColorBrush x:Key="ChromeMuted" Color="#4A5056" />
-      <SolidColorBrush x:Key="ChromeActive" Color="#E8EEF7" />
+      <SolidColorBrush x:Key="ChromeActive" Color="#E3EEEB" />
       <SolidColorBrush x:Key="Canvas" Color="#FAF9F6" />
       <SolidColorBrush x:Key="Surface" Color="#FFFFFF" />
       <SolidColorBrush x:Key="SurfaceAlt" Color="#F3F2EE" />
@@ -43,57 +43,57 @@
       <SolidColorBrush x:Key="ControlBorder" Color="#4A5056" />
       <SolidColorBrush x:Key="TextPrimary" Color="#181A1B" />
       <SolidColorBrush x:Key="TextSecondary" Color="#4A5056" />
-      <!-- Primary fill navy; links and active chips steel. -->
-      <SolidColorBrush x:Key="Accent" Color="#0F2C59" />
-      <SolidColorBrush x:Key="AccentHover" Color="#1D4ED8" />
-      <SolidColorBrush x:Key="AccentSoft" Color="#E8EEF7" />
+      <!-- Primary fill deep teal; links and active chips teal. -->
+      <SolidColorBrush x:Key="Accent" Color="#0F4F4A" />
+      <SolidColorBrush x:Key="AccentHover" Color="#0B3F3B" />
+      <SolidColorBrush x:Key="AccentSoft" Color="#E3EEEB" />
       <SolidColorBrush x:Key="AccentText" Color="#FFFFFF" />
-      <SolidColorBrush x:Key="AccentInk" Color="#1D4ED8" />
+      <SolidColorBrush x:Key="AccentInk" Color="#0B5C54" />
       <SolidColorBrush x:Key="Danger" Color="#B91C1C" />
       <SolidColorBrush x:Key="Success" Color="#146C43" />
       <SolidColorBrush x:Key="Warning" Color="#B45309" />
       <SolidColorBrush x:Key="Info" Color="#1D4ED8" />
       <SolidColorBrush x:Key="Track" Color="#E7E5DE" />
       <SolidColorBrush x:Key="Disabled" Color="#EDECE7" />
-      <SolidColorBrush x:Key="Selection" Color="#E8EEF7" />
-      <SolidColorBrush x:Key="FocusRing" Color="#0F2C59" />
-      <SolidColorBrush x:Key="SystemControlFocusVisualPrimaryBrush" Color="#0F2C59" />
+      <SolidColorBrush x:Key="Selection" Color="#E3EEEB" />
+      <SolidColorBrush x:Key="FocusRing" Color="#0F4F4A" />
+      <SolidColorBrush x:Key="SystemControlFocusVisualPrimaryBrush" Color="#0F4F4A" />
       <SolidColorBrush x:Key="SystemControlFocusVisualSecondaryBrush" Color="#FFFFFF" />
       <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#4A5056" />
       <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused" Color="#4A5056" />
       <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver" Color="#4A5056" />
     </ResourceDictionary>
     <ResourceDictionary x:Key="Dark">
-      <SolidColorBrush x:Key="Chrome" Color="#16233A" />
-      <SolidColorBrush x:Key="ChromeText" Color="#E9EEF6" />
-      <SolidColorBrush x:Key="ChromeMuted" Color="#A9B6CA" />
-      <SolidColorBrush x:Key="ChromeActive" Color="#1B2A44" />
-      <SolidColorBrush x:Key="Canvas" Color="#0B1220" />
-      <SolidColorBrush x:Key="Surface" Color="#111A2B" />
-      <SolidColorBrush x:Key="SurfaceAlt" Color="#16233A" />
-      <SolidColorBrush x:Key="Border" Color="#26364F" />
-      <SolidColorBrush x:Key="ControlBorder" Color="#A9B6CA" />
-      <SolidColorBrush x:Key="TextPrimary" Color="#E9EEF6" />
-      <SolidColorBrush x:Key="TextSecondary" Color="#A9B6CA" />
-      <!-- Filled controls use fill with ink text (4.59:1); accent is for text on dark surfaces only. -->
-      <SolidColorBrush x:Key="Accent" Color="#2E66D0" />
-      <SolidColorBrush x:Key="AccentHover" Color="#2E66D0" />
-      <SolidColorBrush x:Key="AccentSoft" Color="#1B2A44" />
-      <SolidColorBrush x:Key="AccentText" Color="#E9EEF6" />
-      <SolidColorBrush x:Key="AccentInk" Color="#6EA8FF" />
+      <SolidColorBrush x:Key="Chrome" Color="#222320" />
+      <SolidColorBrush x:Key="ChromeText" Color="#ECEAE4" />
+      <SolidColorBrush x:Key="ChromeMuted" Color="#B3B1A8" />
+      <SolidColorBrush x:Key="ChromeActive" Color="#1F2E2B" />
+      <SolidColorBrush x:Key="Canvas" Color="#141514" />
+      <SolidColorBrush x:Key="Surface" Color="#1B1C1A" />
+      <SolidColorBrush x:Key="SurfaceAlt" Color="#222320" />
+      <SolidColorBrush x:Key="Border" Color="#34352F" />
+      <SolidColorBrush x:Key="ControlBorder" Color="#B3B1A8" />
+      <SolidColorBrush x:Key="TextPrimary" Color="#ECEAE4" />
+      <SolidColorBrush x:Key="TextSecondary" Color="#B3B1A8" />
+      <!-- Filled controls use fill with white text (4.76:1); accent is for text on dark surfaces only. -->
+      <SolidColorBrush x:Key="Accent" Color="#2F7F75" />
+      <SolidColorBrush x:Key="AccentHover" Color="#3A9488" />
+      <SolidColorBrush x:Key="AccentSoft" Color="#1F2E2B" />
+      <SolidColorBrush x:Key="AccentText" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="AccentInk" Color="#6CCBBE" />
       <SolidColorBrush x:Key="Danger" Color="#F2726F" />
       <SolidColorBrush x:Key="Success" Color="#4CC38A" />
       <SolidColorBrush x:Key="Warning" Color="#E5A158" />
       <SolidColorBrush x:Key="Info" Color="#7FB9FF" />
-      <SolidColorBrush x:Key="Track" Color="#22334C" />
-      <SolidColorBrush x:Key="Selection" Color="#1B2A44" />
-      <!-- On a dark filled control the focus ring is ink (4.59:1), never accent (2.22:1). -->
-      <SolidColorBrush x:Key="FocusRing" Color="#E9EEF6" />
-      <SolidColorBrush x:Key="SystemControlFocusVisualPrimaryBrush" Color="#E9EEF6" />
-      <SolidColorBrush x:Key="SystemControlFocusVisualSecondaryBrush" Color="#0B1220" />
-      <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#A9B6CA" />
-      <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused" Color="#A9B6CA" />
-      <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver" Color="#A9B6CA" />
+      <SolidColorBrush x:Key="Track" Color="#2B2C28" />
+      <SolidColorBrush x:Key="Selection" Color="#1F2E2B" />
+      <!-- On a dark filled control the focus ring is ink (14.2:1), never the fill. -->
+      <SolidColorBrush x:Key="FocusRing" Color="#ECEAE4" />
+      <SolidColorBrush x:Key="SystemControlFocusVisualPrimaryBrush" Color="#ECEAE4" />
+      <SolidColorBrush x:Key="SystemControlFocusVisualSecondaryBrush" Color="#141514" />
+      <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#B3B1A8" />
+      <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused" Color="#B3B1A8" />
+      <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver" Color="#B3B1A8" />
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
 </ResourceDictionary>
