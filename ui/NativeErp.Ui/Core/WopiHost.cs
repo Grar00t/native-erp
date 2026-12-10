@@ -42,12 +42,14 @@ public sealed class WopiHost : IDisposable
     {
         _store = new ErpStore(db, "wopi-host", bootstrap: false); // every call acts as the token's user
         Engine = engine;
-        var probe = new TcpListener(IPAddress.Loopback, 0);
+        var host = Environment.GetEnvironmentVariable("WOPI_HOST") ?? "127.0.0.1";
+        var ip = IPAddress.TryParse(host, out var parsed) ? parsed : IPAddress.Any;
+        var probe = new TcpListener(ip, 0);
         probe.Start();
         var port = ((IPEndPoint)probe.LocalEndpoint).Port;
         probe.Stop();
-        Base = new Uri($"http://127.0.0.1:{port}/");
-        _listener.Prefixes.Add(Base.ToString());
+        Base = new Uri($"http://{host}:{port}/");
+        _listener.Prefixes.Add(host is "127.0.0.1" or "localhost" ? Base.ToString() : $"http://+:{port}/");
         _listener.Start();
         _loop = Task.Run(Serve);
     }

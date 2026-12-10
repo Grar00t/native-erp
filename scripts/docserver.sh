@@ -1,25 +1,21 @@
 #!/usr/bin/env bash
-# Document engine for the Documents module: Collabora Online CODE 26.04.6.2, pinned by digest.
-# Flags are the configuration measured in phase 8: listens on 127.0.0.1:9980 only, no update
-# check, no update popup, no Zotero, no admin console, home mode (no welcome/feedback popups;
-# at most 20 connections and 10 open documents, per the shipped coolwsd.xml).
-# The image must already be present: --pull never, so starting it makes no network request.
-# Usage: scripts/docserver.sh start|stop|status
 set -euo pipefail
+HOST="${WOPI_HOST:-127.0.0.1}"
+LISTEN="loopback"
+[[ "$HOST" != "127.0.0.1" && "$HOST" != "localhost" ]] && LISTEN="any"
+
 IMAGE="collabora/code@sha256:a2f5d4e88addd46033d8440f7a13b82f7e6fe444bf8c6b5a3eadc789f0b5342b"
 NAME="${NATIVE_ERP_DOCSERVER_NAME:-native-erp-docs}"
-URL="http://127.0.0.1:9980/hosting/discovery"
+URL="http://${HOST}:9980/hosting/discovery"
 
 case "${1:-}" in
 start)
   docker rm -f "$NAME" >/dev/null 2>&1 || true
   t0=$(date +%s%N)
-  docker run -d --name "$NAME" --network host --pull never "$IMAGE" \
-    --o:ssl.enable=false --o:ssl.termination=false --o:net.listen=loopback --o:net.proto=IPv4 \
+  docker run -d --name "$NAME" --network host --tmpfs /opt/cool/child-roots:rw,exec,nosuid,mode=1777,size=2g --pull never "$IMAGE" \
+    --o:ssl.enable=false --o:ssl.termination=false --o:net.listen="$LISTEN" --o:net.proto=IPv4 --o:storage.wopi.alias_groups.mode=first \
     --o:fetch_update_check=0 --o:allow_update_popup=false --o:home_mode.enable=true \
     --o:zotero.enable=false --o:admin_console.enable=false >/dev/null
-  # One overall deadline (NATIVE_ERP_DOCSERVER_WAIT s, default 60); each probe gets at most 2 s
-  # and never more than the time left.
   wait_s=${NATIVE_ERP_DOCSERVER_WAIT:-60}
   deadline=$(( t0 + wait_s * 1000000000 ))
   while :; do
