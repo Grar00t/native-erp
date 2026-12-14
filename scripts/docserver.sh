@@ -18,8 +18,13 @@ start)
     --o:ssl.enable=false --o:ssl.termination=false --o:net.listen=loopback --o:net.proto=IPv4 \
     --o:fetch_update_check=0 --o:allow_update_popup=false --o:home_mode.enable=true \
     --o:zotero.enable=false --o:admin_console.enable=false >/dev/null
-  for _ in $(seq 1 600); do
-    if curl -sf --noproxy '*' -m 2 -o /dev/null "$URL"; then
+  # One overall 60 s deadline; each probe gets at most 2 s and never more than the time left.
+  deadline=$(( t0 + 60000000000 ))
+  while :; do
+    left_ms=$(( (deadline - $(date +%s%N)) / 1000000 ))
+    (( left_ms > 0 )) || break
+    m=$(( left_ms < 2000 ? left_ms : 2000 ))
+    if curl -sf --noproxy '*' -m "$(printf '%d.%03d' $((m / 1000)) $((m % 1000)))" -o /dev/null "$URL"; then
       echo "ready after $(( ($(date +%s%N) - t0) / 1000000 )) ms: $URL"
       exit 0
     fi

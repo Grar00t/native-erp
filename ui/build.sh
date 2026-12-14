@@ -7,4 +7,5 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 cmake -S "$root" -B "$root/build-linux" -DCMAKE_BUILD_TYPE=Release
 cmake --build "$root/build-linux" --target erpcore
 dotnet build "$root/ui/NativeErp.sln" -c Release
-dotnet test "$root/ui/NativeErp.Ui.Tests" -c Release --no-build
+# Engine tests need a running document engine (scripts/docserver.sh start) and ERP_ENGINE_URL.
+dotnet test "$root/ui/NativeErp.Ui.Tests" -c Release --no-build --filter "Category!=Engine"

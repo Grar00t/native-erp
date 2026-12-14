@@ -40,6 +40,7 @@ internal static class Ui
             "assets" => "M2 2 H8 L14 8 L8 14 L2 8 Z M5 5 H5.1",
             "pdf" => "M3 1 H10 L14 5 V15 H3 Z M10 1 V5 H14 M5 10 H12 M5 13 H10",
             "image" => "M2 3 H14 V13 H2 Z M4 11 L7 8 L9 10 L11 7 L14 11 M5 5 A1 1 0 1 0 5.1 5",
+            "docs" => "M1 4 H6 L8 6 H15 V14 H1 Z M4 9 H12 M4 11.5 H10",
             _ => "M8 2 A6 6 0 1 0 8 14 A6 6 0 1 0 8 2",
         };
         return new Avalonia.Controls.Shapes.Path

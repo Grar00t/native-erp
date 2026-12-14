@@ -11,6 +11,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using NativeErp.Ui;
+using NativeErp.Ui.Core;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -23,7 +24,7 @@ namespace NativeErp.Ui.Tests;
 public class ScreenTests(ITestOutputHelper log)
 {
     public static IEnumerable<object[]> Screens() =>
-        new[] { "shell-empty", "home-clerk", "records", "purchasing-viewer", "accounts", "pam-overview", "pam-department", "pam-inspector-documents", "pam-exceptions", "pam-session", "pdf-inspector", "image-processing" }
+        new[] { "shell-empty", "home-clerk", "records", "purchasing-viewer", "accounts", "pam-overview", "pam-department", "pam-inspector-documents", "pam-exceptions", "pam-session", "pdf-inspector", "image-processing", "documents", "documents-approval" }
             .Select(s => new object[] { s });
 
     /// <summary>The window to capture and how to close everything it opened.</summary>
@@ -58,10 +59,25 @@ public class ScreenTests(ITestOutputHelper log)
             var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(evidence))).ToLowerInvariant();
             seed.PamDocumentAdd(Workspace.Company, asset, "TRANSFER", "pam-documents/evidence.txt", hash);
         }
+        long lease = 0;
+        if (screen.StartsWith("documents", StringComparison.Ordinal))
+        {
+            // Four formats; the lease has two versions, a contract link and a share; the budget is approved.
+            using var clerk = w.As(Workspace.Clerk);
+            using var approver = w.As(Workspace.Approver);
+            var budget = clerk.CreateDocument(Workspace.Company, "TEST-Budget 2027", DocKinds.Sheet, DocKinds.Empty("sheet"));
+            approver.ApproveDocument(Workspace.Company, budget, approver.DocumentDetail(Workspace.Company, budget).Document.Version);
+            clerk.CreateDocument(Workspace.Company, "عرض مجلس الإدارة TEST", DocKinds.Slides, DocKinds.Empty("slides"));
+            clerk.CreateDocument(Workspace.Company, "TEST-invoice scan INV-1", DocKinds.Pdf, File.ReadAllBytes(ToolTests.WritePdf(w.Dir)));
+            lease = clerk.CreateDocument(Workspace.Company, "عقد إيجار المكتب TEST", DocKinds.Word, DocKinds.Empty("word"));
+            clerk.AddDocumentVersion(Workspace.Company, lease, DocumentsTests.Changed(DocKinds.Empty("word"), "word", "TEST version 2"));
+            clerk.LinkDocument(Workspace.Company, lease, "contract", "TEST-C-1");
+            clerk.ShareDocument(Workspace.Company, lease, "user", Workspace.Viewer, "comment", "2027-06-30T23:59:59Z");
+        }
         var user = screen switch
         {
             "home-clerk" => Workspace.Clerk, "purchasing-viewer" => Workspace.Viewer,
-            "accounts" => Workspace.Approver, "pam-department" => Workspace.Admin, "pam-overview" => Workspace.Admin, "pam-inspector-documents" => PamSeed.CustA, "pam-exceptions" => PamSeed.Inv1, "pam-session" => PamSeed.Inv1, _ => Workspace.Admin,
+            "accounts" => Workspace.Approver, "documents" => Workspace.Clerk, "documents-approval" => Workspace.Approver, "pam-department" => Workspace.Admin, "pam-overview" => Workspace.Admin, "pam-inspector-documents" => PamSeed.CustA, "pam-exceptions" => PamSeed.Inv1, "pam-session" => PamSeed.Inv1, _ => Workspace.Admin,
         };
         var win = Shots.Open(w, lang, theme, user);
         switch (screen)
@@ -69,6 +85,8 @@ public class ScreenTests(ITestOutputHelper log)
             case "records": win.Navigate(Page.Records); Shots.Rows(win); win.Select("TEST-C-1"); Shots.Rows(win); break;
             case "purchasing-viewer": win.Navigate(Page.Purchasing); win.Select("TEST-PO-2"); break;
             case "accounts": win.Navigate(Page.Accounts); break;
+            case "documents": win.DocOpenFromRecord(lease); win.DocShowTab("versions"); break;
+            case "documents-approval": win.DocOpenFromRecord(lease); win.DocShowTab("approval"); break;
             case "pam-overview":
                 win.Navigate(Page.Assets); win.PamSelectQueue("overview"); PamWait(win);
                 break;
